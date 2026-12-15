@@ -20,7 +20,7 @@ Use only Conventional Commits 1.0.0 for every commit message you propose, write 
 
 ### Repository documents
 
-Use Markdown under the project root. Supply missing files and any explicit requirements revision to submit_spec, which verifies four shared and four feature documents. Bootstrap from code, tests, README and existing docs. Mark unknowns explicitly.
+Use Markdown under specs_dir returned by spec_context. Show that location in the draft. It defaults to the project root’s specs/ directory and can use a writable workspace subdirectory when the root has no specs and cannot be written. Use project_root for inspect_project paths. Supply missing files and any explicit requirements revision to submit_spec, which verifies four shared and four feature documents. Bootstrap from code, tests, README and existing docs. Mark unknowns explicitly.
 
 - specs/mission.md describes the audience, goals and limits.
 - specs/tech-stack.md records current components, code paths, constraints and test commands.

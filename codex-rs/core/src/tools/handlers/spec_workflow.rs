@@ -107,7 +107,7 @@ impl ApprovalCheck {
         {
             return Err(error("Working directory is outside the approved project."));
         }
-        let target = Project::new(env, root);
+        let target = Project::resolve(env, root).await.map_err(error)?;
         if !grant
             .0
             .upgrade()
@@ -368,7 +368,7 @@ impl SpecTool {
             .try_lock()
             .map_err(|_| error("Another spec operation is in progress"))?;
         let root = project_root(env).await.map_err(error)?;
-        let project = Project::new(env, root.clone());
+        let project = Project::resolve(env, root).await.map_err(error)?;
         if active.as_ref().is_some_and(|task| !project.matches(task)) {
             *active = None;
         }
@@ -430,6 +430,7 @@ impl SpecTool {
                     return Err(error("Expected YYYY-MM-DD-kebab-case"));
                 }
                 let previous = active.take();
+                let specs_dir = project.specs_dir.clone();
                 let mut task = Task::new(
                     project,
                     State::Revision {
@@ -446,7 +447,7 @@ impl SpecTool {
                         _ => {}
                     }
                 }
-                let result = submit(call, env, root, proposal, &mut task).await;
+                let result = submit(call, env, specs_dir, proposal, &mut task).await;
                 // Keep the unapproved proposal after a validation, conflict or I/O error.
                 // Cancellation is explicit abandonment, including a dismissed dialog.
                 if call.turn.extension_data.get::<Cancelled>().is_none()
@@ -603,7 +604,7 @@ fn revision_preview(previous: &str, updated: &str) -> String {
 async fn submit(
     call: &ToolInvocation,
     env: &TurnEnvironment,
-    root: PathUri,
+    specs_dir: PathUri,
     proposal: Proposal,
     task: &mut Task,
 ) -> Result<String, FunctionCallError> {
@@ -615,9 +616,10 @@ async fn submit(
     {
         return Err(error("Expected a short, plain-text summary"));
     }
-    let folder = root
-        .join_descendant(&format!("specs/{feature}"))
-        .map_err(error)?;
+    let folder = specs_dir.join_descendant(feature).map_err(error)?;
+    let display_folder = folder.inferred_native_path_string();
+    let sandbox = env.sandbox_context(None);
+    let policy = sandbox.permissions.file_system_sandbox_policy();
     let mut docs = Vec::new();
     let mut missing = Vec::new();
     let mut approved_requirements = None;
@@ -625,9 +627,7 @@ async fn submit(
     for file in memory::spec_files(Some(feature)) {
         let name = file.path;
         let body = (file.body)(&proposal);
-        let path = root
-            .join_descendant(&format!("specs/{name}"))
-            .map_err(error)?;
+        let path = specs_dir.join_descendant(&name).map_err(error)?;
         let original = read_doc(env, &path).await.map_err(error)?;
         let replacing = original.is_some() && body.is_some() && original.as_deref() != body;
         if file.key == "requirements" && (replacing || proposal.requirements_version.is_some()) {
@@ -672,6 +672,14 @@ async fn submit(
             }
             approved_requirements = Some(content.clone());
         }
+        if original.as_ref() != Some(&content)
+            && !policy.can_write_path(&path, &sandbox.policy_context())
+        {
+            return Err(error(format!(
+                "Cannot save {path} within the current permissions. Reopen the project with write access to {} and retry. Preserve the existing documents.",
+                specs_dir.inferred_native_path_string()
+            )));
+        }
         if original.is_none() {
             missing.push(name);
         }
@@ -692,7 +700,7 @@ async fn submit(
     let action = actions.join("\n");
     let reply = ask(
         call,
-        format!("specs/{feature}/\n{summary}\n{action}"),
+        format!("{display_folder}/\n{summary}\n{action}"),
         &[
             ("Уточнить", "Обсудить изменения без записи."),
             (APPROVE, "Сохранить спеку и разрешить работу над задачей."),
@@ -708,6 +716,17 @@ async fn submit(
             "Not approved. Discuss the requested changes and wait. User response: {reply}"
         )));
     }
+    // The repository may have gained its own specs while a fallback path was shown.
+    let root = project_root(env).await.map_err(error)?;
+    if !Project::resolve(env, root)
+        .await
+        .map_err(error)?
+        .matches(task)
+    {
+        return Err(error(
+            "Spec location changed during approval. Re-read spec_context and resubmit.",
+        ));
+    }
     // Re-check all originals before the first write, including documents we reuse.
     for doc in &docs {
         if read_doc(env, &doc.path).await.map_err(error)? != doc.original {
@@ -717,7 +736,6 @@ async fn submit(
             )));
         }
     }
-    let sandbox = env.sandbox_context(None);
     let fs = env.environment().get_filesystem();
     if !missing.is_empty() {
         fs.create_directory(
@@ -766,7 +784,7 @@ async fn submit(
         approved_requirements.expect("document set includes requirements"),
     );
     Ok(format!(
-        "Approved and verified specs/{feature}/. Task ID {}. Update existing documents, decision logs and roadmap before implementation.",
+        "Approved and verified {display_folder}/. Task ID {}. Update existing documents, decision logs and roadmap before implementation.",
         task.id
     ))
 }

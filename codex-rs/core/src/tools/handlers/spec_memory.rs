@@ -26,19 +26,59 @@ pub(super) struct Memory(pub(super) Mutex<Option<Task>>);
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Project {
     root: PathUri,
+    pub(super) specs_dir: PathUri,
     environment: String,
 }
 
 impl Project {
-    pub(super) fn new(env: &TurnEnvironment, root: PathUri) -> Self {
-        Self {
-            root,
-            environment: env.selection.environment_id.clone(),
+    pub(super) async fn resolve(env: &TurnEnvironment, root: PathUri) -> io::Result<Self> {
+        let shared = root.join_descendant("specs").map_err(io::Error::other)?;
+        let mut specs_dir = shared.clone();
+        if env.cwd() != &root && !specs_exist(env, &shared).await? {
+            // Keep the Git root for inspection and project identity. Reuse an existing
+            // local set even if a later session can also write at the repository root.
+            let local = env
+                .cwd()
+                .join_descendant("specs")
+                .map_err(io::Error::other)?;
+            let sandbox = env.sandbox_context(None);
+            let policy = sandbox.permissions.file_system_sandbox_policy();
+            let context = sandbox.policy_context();
+            if specs_exist(env, &local).await?
+                || (!policy.can_write_path(&shared, &context)
+                    && policy.can_write_path(&local, &context))
+            {
+                specs_dir = local;
+            }
         }
+        Ok(Self {
+            root,
+            specs_dir,
+            environment: env.selection.environment_id.clone(),
+        })
     }
 
     pub(super) fn matches(&self, task: &Task) -> bool {
         *self == task.project
+    }
+}
+
+async fn specs_exist(env: &TurnEnvironment, path: &PathUri) -> io::Result<bool> {
+    let fs = env.environment().get_filesystem();
+    let sandbox = env.sandbox_context(None);
+    match fs
+        .get_metadata(
+            path,
+            GetMetadataOptions {
+                follow_symlinks: false,
+            },
+            Some(&sandbox),
+        )
+        .await
+    {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
     }
 }
 
@@ -184,8 +224,8 @@ pub(super) async fn resume(
         let name = file.path;
         let path = task
             .project
-            .root
-            .join_descendant(&format!("specs/{name}"))
+            .specs_dir
+            .join_descendant(&name)
             .map_err(error)?;
         let text = read_doc(env, &path)
             .await
@@ -206,11 +246,14 @@ pub(super) async fn resume(
     }
     turn.extension_data
         .insert(Grant(Arc::downgrade(&approval.owner)));
+    let folder = task
+        .project
+        .specs_dir
+        .join_descendant(&args.feature)
+        .map_err(error)?
+        .inferred_native_path_string();
     *active = Some(task);
-    Ok(format!(
-        "Continuing specs/{}/ within the approved scope.",
-        args.feature
-    ))
+    Ok(format!("Continuing {folder}/ within the approved scope."))
 }
 
 /// Keep the same path-to-input mapping for submission, lookup and continuation.
@@ -308,7 +351,7 @@ pub(super) async fn context(
     match read_context(active, env, project, args).await {
         // A failed destination (e.g. specs is a file) must not hide the live draft.
         Err(err) if matches!(active.map(|t| &t.state), Some(State::Revision { .. })) => Ok(
-            json!({"active_task":active.map(Task::description), "documents_error":err.to_string()})
+            json!({"active_task":active.map(Task::description), "specs_dir":project.specs_dir.inferred_native_path_string(), "documents_error":err.to_string()})
                 .to_string(),
         ),
         result => result,
@@ -321,12 +364,12 @@ async fn read_context(
     project: &Project,
     args: Lookup,
 ) -> Result<String, FunctionCallError> {
-    let base = project.root.join_descendant("specs").map_err(error)?;
+    let base = &project.specs_dir;
     let fs = env.environment().get_filesystem();
     let sandbox = env.sandbox_context(None);
     let mut folders = match fs
         .get_metadata(
-            &base,
+            base,
             GetMetadataOptions {
                 follow_symlinks: false,
             },
@@ -335,7 +378,7 @@ async fn read_context(
         .await
     {
         Ok(meta) if meta.is_directory && !meta.is_symlink => fs
-            .read_directory(&base, Some(&sandbox))
+            .read_directory(base, Some(&sandbox))
             .await
             .map_err(error)?
             .into_iter()
@@ -378,6 +421,8 @@ async fn read_context(
     }
     Ok(json!({
         "active_task":active.map(Task::description),
+        "project_root":project.root.inferred_native_path_string(),
+        "specs_dir":base.inferred_native_path_string(),
         "selected_feature":selected,
         "requirements_version":version,
         "folders":folders.iter().take(100).collect::<Vec<_>>(),

@@ -842,3 +842,87 @@ fn revision_preview_shows_removed_and_added_lines_without_control_sequences() {
     assert!(preview.contains("+After"));
     assert!(!preview.contains('\x1b'));
 }
+
+impl Fixture {
+    fn restrict_to_subdirectory(&mut self) -> PathUri {
+        let turn = Arc::get_mut(&mut self.turn).unwrap();
+        let TurnEnvironmentState::Ready(env) = &mut turn.initial_environments.environments[0]
+        else {
+            panic!("expected local environment")
+        };
+        let root = env.cwd().clone();
+        let sub = root.join_descendant("sub").unwrap();
+        fs::create_dir(self.dir.path().join("sub")).unwrap();
+        env.selection.cwd = sub.clone();
+        env.selection.workspace_roots = vec![sub.clone()];
+        env.config_mut().workspace_roots = vec![sub];
+        env.config_mut().permission_profile =
+            PermissionProfileSnapshot::legacy(PermissionProfile::workspace_write_with(
+                &[],
+                codex_protocol::permissions::NetworkSandboxPolicy::Restricted,
+                /*exclude_tmpdir_env_var*/ true,
+                /*exclude_slash_tmp*/ true,
+            ));
+        root
+    }
+}
+
+#[tokio::test]
+async fn subdirectory_uses_writable_specs_without_moving_the_inspection_root() {
+    let mut f = Fixture::new().await;
+    let root = f.restrict_to_subdirectory();
+    let local = root.join_descendant("sub/specs").unwrap();
+    let ctx = f.lookup().await;
+    assert_eq!(ctx["project_root"], root.inferred_native_path_string());
+    assert_eq!(ctx["specs_dir"], local.inferred_native_path_string());
+    fs::write(f.dir.path().join("README.md"), "root readme").unwrap();
+    assert_eq!(
+        f.run(SpecTool::Inspect, json!({"path":"README.md"}))
+            .await
+            .unwrap(),
+        "root readme"
+    );
+
+    // Simulate an existing local set on a later visit with broader permissions.
+    fs::create_dir(f.dir.path().join("sub/specs")).unwrap();
+    let turn = Arc::get_mut(&mut f.turn).unwrap();
+    let TurnEnvironmentState::Ready(env) = &mut turn.initial_environments.environments[0] else {
+        unreachable!()
+    };
+    env.config_mut().permission_profile =
+        PermissionProfileSnapshot::legacy(PermissionProfile::Disabled);
+    let args = f.approve().await;
+    assert!(f.dir.path().join("sub/specs/mission.md").exists());
+    assert!(!f.dir.path().join("specs").exists());
+    f.next_turn();
+    f.run(SpecTool::Continue, args).await.unwrap();
+    let cmd = f.call("exec_command", json!({"cmd":"echo ok"}));
+    require_approval(&f.turn)
+        .unwrap()
+        .check_target(&cmd)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn existing_repository_specs_take_precedence_and_denied_writes_skip_approval() {
+    let mut f = Fixture::new().await;
+    let root = f.restrict_to_subdirectory();
+    let shared = root.join_descendant("specs").unwrap();
+    fs::create_dir(f.dir.path().join("specs")).unwrap();
+    fs::write(f.dir.path().join("specs/mission.md"), "# Mission").unwrap();
+    assert_eq!(
+        f.lookup().await["specs_dir"],
+        shared.inferred_native_path_string()
+    );
+    let result = tokio::time::timeout(Duration::from_secs(3), f.run(SpecTool::Submit, draft()))
+        .await
+        .unwrap();
+    assert!(
+        matches!(result, Err(FunctionCallError::RespondToModel(ref msg)) if msg.contains("Cannot save"))
+    );
+    assert!(f.events.is_empty());
+    assert!(require_approval(&f.turn).is_err());
+    assert!(!f.dir.path().join("sub/specs").exists());
+    assert_eq!(f.lookup().await["active_task"]["stage"], "draft");
+}
