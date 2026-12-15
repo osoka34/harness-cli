@@ -23,6 +23,7 @@ use serde_json::json;
 use std::fs;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::Mutex;
 
 struct Fixture {
     session: Arc<Session>,
@@ -318,4 +319,230 @@ async fn failed_save_never_unlocks_edits() {
     .unwrap_err();
     assert!(require_approval(&f.turn).is_err());
     assert_eq!(fs::read_to_string(specs).unwrap(), "occupied");
+}
+
+impl Fixture {
+    // Real turns get a fresh extension store, even in the same live session.
+    fn next_turn(&mut self) {
+        let turn = Arc::get_mut(&mut self.turn).unwrap();
+        let skills = turn.skills_snapshot();
+        turn.sub_id = uuid::Uuid::new_v4().to_string();
+        turn.extension_data =
+            Arc::new(codex_extension_api::ExtensionData::new(turn.sub_id.clone()));
+        turn.extension_data.insert_arc(skills);
+    }
+
+    async fn run(&self, tool: SpecTool, args: Value) -> Result<String, FunctionCallError> {
+        tool.run(self.call(tool.name(), args))
+            .await
+            .map(|out| out.log_output())
+    }
+
+    async fn lookup(&self) -> Value {
+        serde_json::from_str(&self.run(SpecTool::Context, json!({})).await.unwrap()).unwrap()
+    }
+
+    async fn approve(&self) -> Value {
+        self.dialog(SpecTool::Submit, draft(), &[APPROVE], || {})
+            .await
+            .unwrap();
+        let ctx = self.lookup().await;
+        assert_eq!(ctx["active_task"]["stage"], "approved");
+        json!({"task_id":ctx["active_task"]["task_id"],"feature":ctx["active_task"]["feature"]})
+    }
+}
+
+#[tokio::test]
+async fn interview_and_draft_survive_followups_without_repeating_the_dialog() {
+    let mut f = Fixture::new().await;
+    f.dialog(SpecTool::Begin, json!({}), &["Составим вместе"], || {})
+        .await
+        .unwrap();
+    f.next_turn();
+    let interview = f.lookup().await;
+    let id = &interview["active_task"]["task_id"];
+    assert!(id.is_string());
+    assert_eq!(interview["active_task"]["source"], "Составим вместе");
+    assert!(f.run(SpecTool::Begin, json!({})).await.is_err());
+    f.dialog(
+        SpecTool::Submit,
+        draft(),
+        &["Уточнить", "user_note: example"],
+        || {},
+    )
+    .await
+    .unwrap_err();
+    f.next_turn();
+    let revision = f.lookup().await;
+    assert_eq!(revision["active_task"]["task_id"], *id);
+    assert_eq!(revision["active_task"]["stage"], "draft");
+    assert_eq!(
+        revision["active_task"]["draft"]["requirements"],
+        "# Requirements"
+    );
+    assert_eq!(
+        revision["active_task"]["feedback"],
+        "Уточнить\nuser_note: example"
+    );
+    assert!(!f.dir.path().join("specs").exists());
+    assert!(require_approval(&f.turn).is_err());
+    let approved = f.approve().await;
+    assert_eq!(approved["task_id"], *id);
+}
+
+#[tokio::test]
+async fn same_scope_resumes_after_progress_but_finish_revokes_the_grant() {
+    let mut f = Fixture::new().await;
+    let args = f.approve().await;
+    f.next_turn();
+    assert!(require_approval(&f.turn).is_err());
+    fs::write(
+        f.dir.path().join("specs/2026-12-15-readme/plan.md"),
+        "Next step",
+    )
+    .unwrap();
+    let ctx = f.lookup().await;
+    assert_eq!(ctx["selected_feature"], args["feature"]);
+    assert_eq!(ctx["documents"]["2026-12-15-readme/plan.md"], "Next step");
+    assert!(require_approval(&f.turn).is_err());
+    f.run(SpecTool::Continue, args.clone()).await.unwrap();
+    require_approval(&f.turn).unwrap();
+    assert!(f.events.is_empty());
+    f.run(SpecTool::Finish, json!({"task_id":args["task_id"]}))
+        .await
+        .unwrap();
+    assert!(require_approval(&f.turn).is_err());
+    f.next_turn();
+    assert!(f.lookup().await["active_task"].is_null());
+    assert!(f.run(SpecTool::Continue, args).await.is_err());
+}
+
+#[tokio::test]
+async fn new_work_cannot_reuse_previous_approval() {
+    let mut f = Fixture::new().await;
+    let args = f.approve().await;
+    f.next_turn();
+    for invalid in [
+        json!({"task_id":args["task_id"], "feature":"2026-12-16-other"}),
+        json!({"task_id":uuid::Uuid::new_v4(), "feature":args["feature"]}),
+    ] {
+        assert!(f.run(SpecTool::Continue, invalid).await.is_err());
+        assert!(require_approval(&f.turn).is_err());
+    }
+    f.dialog(SpecTool::Begin, json!({}), &["Напишу сам"], || {})
+        .await
+        .unwrap();
+    f.next_turn();
+    assert_ne!(f.lookup().await["active_task"]["task_id"], args["task_id"]);
+    assert!(f.run(SpecTool::Continue, args).await.is_err());
+    assert!(require_approval(&f.turn).is_err());
+}
+
+#[tokio::test]
+async fn edited_requirements_and_missing_documents_invalidate_the_approval() {
+    for name in ["requirements.md", "validation.md"] {
+        let mut f = Fixture::new().await;
+        let args = f.approve().await;
+        f.next_turn();
+        let path = f.dir.path().join("specs/2026-12-15-readme").join(name);
+        let original = fs::read(&path).unwrap();
+        if name == "requirements.md" {
+            fs::write(&path, "Changed scope").unwrap();
+        } else {
+            fs::remove_file(&path).unwrap();
+        }
+        assert!(f.run(SpecTool::Continue, args.clone()).await.is_err());
+        assert!(require_approval(&f.turn).is_err());
+        fs::write(path, original).unwrap();
+        assert!(f.run(SpecTool::Continue, args).await.is_err());
+    }
+}
+
+#[tokio::test]
+async fn new_chat_recovers_the_roadmap_and_plan_but_never_an_approval() {
+    let mut f = Fixture::new().await;
+    let args = f.approve().await;
+    f.next_turn();
+    let (session, _, events) = make_session_and_context_with_rx().await;
+    f.session = session;
+    f.events = events;
+    let ctx = f.lookup().await;
+    assert!(ctx["active_task"].is_null());
+    assert_eq!(ctx["selected_feature"], args["feature"]);
+    assert_eq!(ctx["documents"]["roadmap.md"], "# Roadmap");
+    assert_eq!(ctx["documents"]["2026-12-15-readme/plan.md"], "# Plan");
+    assert!(f.run(SpecTool::Continue, args.clone()).await.is_err());
+    assert!(require_approval(&f.turn).is_err());
+    fs::create_dir(f.dir.path().join("specs/2026-12-16-other")).unwrap();
+    let ctx = f.lookup().await;
+    assert_eq!(ctx["total_folders"], 2);
+    assert!(ctx["selected_feature"].is_null());
+    let selected = f
+        .run(SpecTool::Context, json!({"feature":args["feature"]}))
+        .await
+        .unwrap();
+    assert!(selected.contains("# Requirements"));
+    assert!(
+        f.run(SpecTool::Context, json!({"feature":"../hidden"}))
+            .await
+            .is_err()
+    );
+    assert!(require_approval(&f.turn).is_err());
+}
+
+#[tokio::test]
+async fn change_of_project_blocks_continuation_even_with_identical_files() {
+    let mut f = Fixture::new().await;
+    let args = f.approve().await;
+    let other = Fixture::new().await;
+    other.approve().await;
+    f.turn = other.turn;
+    f.next_turn();
+    assert!(f.run(SpecTool::Continue, args).await.is_err());
+    assert!(f.lookup().await["active_task"].is_null());
+    assert!(require_approval(&f.turn).is_err());
+}
+
+#[tokio::test]
+async fn interruption_drops_the_live_grant_and_new_turn_cannot_restore_it() {
+    let mut f = Fixture::new().await;
+    let args = f.approve().await;
+    forget_task(&f.session.services.thread_extension_data);
+    assert!(require_approval(&f.turn).is_err());
+    f.next_turn();
+    assert!(f.run(SpecTool::Continue, args).await.is_err());
+}
+
+#[tokio::test]
+async fn cancelled_revision_is_not_resumable() {
+    let mut f = Fixture::new().await;
+    let args = f.approve().await;
+    f.dialog(
+        SpecTool::Submit,
+        json!({
+            "feature":args["feature"],
+            "summary":"Changed goal"
+        }),
+        &[CANCEL],
+        || {},
+    )
+    .await
+    .unwrap_err();
+    assert!(require_approval(&f.turn).is_err());
+    f.next_turn();
+    assert!(f.run(SpecTool::Continue, args).await.is_err());
+    assert!(f.lookup().await["active_task"].is_null());
+}
+
+#[tokio::test]
+async fn reapproval_of_the_same_folder_rejects_stale_task_ids() {
+    let mut f = Fixture::new().await;
+    let old = f.approve().await;
+    let new = f.approve().await;
+    assert_ne!(old["task_id"], new["task_id"]);
+    f.next_turn();
+    assert!(f.run(SpecTool::Continue, old).await.is_err());
+    assert!(require_approval(&f.turn).is_err());
+    f.run(SpecTool::Continue, new).await.unwrap();
+    require_approval(&f.turn).unwrap();
 }

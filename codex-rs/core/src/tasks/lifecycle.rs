@@ -87,6 +87,14 @@ impl Session {
         reason: TurnAbortReason,
         turn_store: &ExtensionData,
     ) {
+        if matches!(
+            reason,
+            TurnAbortReason::Interrupted | TurnAbortReason::Replaced
+        ) {
+            crate::tools::handlers::spec_workflow::forget_task(
+                &self.services.thread_extension_data,
+            );
+        }
         for contributor in self.services.extensions.turn_lifecycle_contributors() {
             contributor
                 .on_turn_abort(codex_extension_api::TurnAbortInput {

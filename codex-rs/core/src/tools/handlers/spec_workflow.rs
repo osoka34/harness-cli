@@ -1,5 +1,8 @@
-//! Interactive CLI tasks start with read-only tools. Approval is local to the live
-//! turn, never reconstructed from model messages, transcripts, or files on disk.
+//! Every turn starts read-only. The same live task can resume after checking its
+//! approved requirements. A transcript or a file alone cannot authorize edits.
+#[path = "spec_memory.rs"]
+mod memory;
+
 use crate::function_tool::FunctionCallError;
 use crate::session::turn_context::TurnContext;
 use crate::session::turn_context::TurnEnvironment;
@@ -28,25 +31,29 @@ use codex_tools::ResponsesApiTool;
 use codex_tools::ToolName;
 use codex_tools::ToolSpec;
 use codex_utils_path_uri::PathUri;
+use memory::Memory;
+use memory::Project;
+use memory::State;
+use memory::Task;
 use serde::Deserialize;
 use std::io;
-use tokio::sync::Mutex;
 
 const APPROVE: &str = "Согласовать и начать";
 const CANCEL: &str = "Отменить";
 const MAX_DOC_BYTES: usize = 128 * 1024;
 
-#[derive(Default)]
-enum Stage {
-    #[default]
-    Initial,
-    Drafting,
-    Cancelled,
-    Approved,
+struct Cancelled;
+
+pub(crate) fn forget_task(thread: &codex_extension_api::ExtensionData) {
+    thread.remove::<Memory>();
 }
 
-#[derive(Default)]
-struct Workflow(Mutex<Stage>);
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Begin {
+    #[serde(default)]
+    new_task: bool,
+}
 
 fn enabled(turn: &TurnContext) -> bool {
     matches!(turn.session_source, SessionSource::Cli)
@@ -63,21 +70,21 @@ pub(crate) fn require_approval(turn: &TurnContext) -> Result<(), FunctionCallErr
             "Plan is read-only. Use inspect_project for files and directories.",
         ));
     }
-    if let Some(state) = turn.extension_data.get::<Workflow>()
-        && let Ok(stage) = state.0.try_lock()
-        && matches!(*stage, Stage::Approved)
-    {
+    if memory::authorized(turn) {
         return Ok(());
     }
     Err(error(
-        "Spec approval required. Use inspect_project for read-only work. For changes, use begin_spec if needed, then submit_spec and wait for approval and successful saving.",
+        "Spec approval required. Use inspect_project for read-only work. Use spec_context to check the task. For the same approved work use continue_spec. For new work use begin_spec if needed, then submit_spec.",
     ))
 }
 
 pub(crate) fn register(turn: &TurnContext, registry: &mut ToolRegistry) {
     if enabled(turn) {
         registry.add_with_exposure(SpecTool::Inspect, ToolExposure::DirectModelOnly);
+        registry.add_with_exposure(SpecTool::Context, ToolExposure::DirectModelOnly);
         if turn.mode() != ModeKind::Plan {
+            registry.add_with_exposure(SpecTool::Continue, ToolExposure::DirectModelOnly);
+            registry.add_with_exposure(SpecTool::Finish, ToolExposure::DirectModelOnly);
             registry.add_with_exposure(SpecTool::Begin, ToolExposure::DirectModelOnly);
             registry.add_with_exposure(SpecTool::Submit, ToolExposure::DirectModelOnly);
         }
@@ -90,6 +97,9 @@ fn error(message: impl ToString) -> FunctionCallError {
 
 enum SpecTool {
     Inspect,
+    Context,
+    Continue,
+    Finish,
     Begin,
     Submit,
 }
@@ -118,9 +128,33 @@ impl ToolExecutor<ToolInvocation> for SpecTool {
                 ],
                 &["path"],
             ),
+            Self::Context => (
+                "Read the live task, saved spec folders, roadmap and document excerpts. Use before continuing work or when restoring a chat. Never grants permission.",
+                &[(
+                    "feature",
+                    "Optional YYYY-MM-DD-kebab-case folder to read. Defaults to the active or only feature.",
+                )],
+                &[],
+            ),
+            Self::Continue => (
+                "Resume edits only for an unambiguous follow-up within the same approved task. Check spec_context first. New scope requires submit_spec.",
+                &[
+                    ("task_id", "Live approved task ID from spec_context"),
+                    ("feature", "Exact approved feature folder name"),
+                ],
+                &["task_id", "feature"],
+            ),
+            Self::Finish => (
+                "Close the live task after completing work and updating its documents or when the user explicitly abandons it. Do not close while waiting for answers.",
+                &[("task_id", "Live task ID from spec_context or submit_spec")],
+                &["task_id"],
+            ),
             Self::Begin => (
                 "Ask the user once how they want to provide a spec for a new change. Skip if they already chose.",
-                &[],
+                &[(
+                    "new_task",
+                    "Set true only when switching to an independent task during an ongoing interview.",
+                )],
                 &[],
             ),
             Self::Submit => (
@@ -153,6 +187,8 @@ impl ToolExecutor<ToolInvocation> for SpecTool {
                         let description = Some(help.to_string());
                         let schema = if *key == "offset" {
                             JsonSchema::integer(description)
+                        } else if *key == "new_task" {
+                            JsonSchema::boolean(description)
                         } else {
                             JsonSchema::string(description)
                         };
@@ -175,6 +211,9 @@ impl SpecTool {
     fn name(&self) -> &'static str {
         match self {
             Self::Inspect => "inspect_project",
+            Self::Context => "spec_context",
+            Self::Continue => "continue_spec",
+            Self::Finish => "finish_spec",
             Self::Begin => "begin_spec",
             Self::Submit => "submit_spec",
         }
@@ -184,60 +223,123 @@ impl SpecTool {
         let ToolPayload::Function { arguments } = &call.payload else {
             return Err(error("Expected function arguments"));
         };
-        let text = match self {
-            Self::Inspect => {
-                let env = selected_executor(&call.environments, &call.step_context.environments)?;
-                inspect(env, parse_arguments(arguments)?)
-                    .await
-                    .map_err(error)?
-            }
-            Self::Begin | Self::Submit => {
-                if !enabled(&call.turn) || call.turn.mode() == ModeKind::Plan {
-                    return Err(error("Spec approval unavailable here"));
-                }
-                let state = call.turn.extension_data.get_or_init(Workflow::default);
-                let mut stage = state
-                    .0
-                    .try_lock()
-                    .map_err(|_| error("A spec dialog is already open"))?;
-                if matches!(*stage, Stage::Cancelled) {
-                    return Err(error("Cancelled. Stop and wait for a new user request."));
-                }
-                if matches!(self, Self::Begin) {
-                    if !matches!(*stage, Stage::Initial) {
-                        return Err(error(
-                            "The spec interview has already started. Do not repeat it.",
-                        ));
-                    }
-                    *stage = Stage::Cancelled;
-                    let reply = ask(
-                        &call,
-                        "У тебя уже есть спека или составим её вместе?".into(),
-                        &[
-                            (
-                                "Составим вместе",
-                                "Агент изучит проект и задаст по одному вопросу.",
-                            ),
-                            ("Есть спека", "Укажи путь или вставь текст."),
-                            ("Напишу сам", "Агент подождёт твоего черновика."),
-                            (CANCEL, "Остановить работу без правок."),
-                        ],
-                    )
-                    .await?;
-                    *stage = Stage::Drafting;
-                    reply
-                } else {
-                    // A revised proposal invalidates the previous grant, including on errors.
-                    *stage = Stage::Drafting;
-                    let proposal: Proposal = parse_arguments(arguments)?;
-                    submit(&call, proposal, &mut stage).await?
-                }
-            }
+        let env = selected_executor(&call.environments, &call.step_context.environments)?;
+        let text = if matches!(self, Self::Inspect) {
+            inspect(env, parse_arguments(arguments)?)
+                .await
+                .map_err(error)?
+        } else {
+            self.task_call(&call, env, arguments).await?
         };
         Ok(boxed_tool_output(FunctionToolOutput::from_text(
             text,
             Some(true),
         )))
+    }
+
+    async fn task_call(
+        &self,
+        call: &ToolInvocation,
+        env: &TurnEnvironment,
+        arguments: &str,
+    ) -> Result<String, FunctionCallError> {
+        if !enabled(&call.turn)
+            || (call.turn.mode() == ModeKind::Plan && !matches!(self, Self::Context))
+        {
+            return Err(error("Spec approval unavailable here"));
+        }
+        let memory = call
+            .session
+            .services
+            .thread_extension_data
+            .get_or_init(Memory::default);
+        let mut active = memory
+            .0
+            .try_lock()
+            .map_err(|_| error("Another spec operation is in progress"))?;
+        let root = project_root(env).await.map_err(error)?;
+        let project = Project::new(env, root.clone());
+        if active.as_ref().is_some_and(|task| !project.matches(task)) {
+            *active = None;
+        }
+        if matches!(self, Self::Context) {
+            return memory::context(active.as_ref(), env, &project, parse_arguments(arguments)?)
+                .await;
+        }
+        if call.turn.extension_data.get::<Cancelled>().is_some()
+            || call.cancellation_token.is_cancelled()
+        {
+            return Err(error("Cancelled. Stop and wait for a new user request."));
+        }
+        match self {
+            Self::Continue => {
+                memory::resume(&mut active, &call.turn, env, parse_arguments(arguments)?).await
+            }
+            Self::Finish => memory::finish(&mut active, parse_arguments(arguments)?),
+            Self::Begin => {
+                let args: Begin = parse_arguments(arguments)?;
+                if !args.new_task
+                    && active
+                        .as_ref()
+                        .is_some_and(|task| !matches!(task.state, State::Approved(_)))
+                {
+                    return Err(error(
+                        "The interview has already started. Use spec_context to recover the response. For a separate new task pass new_task=true.",
+                    ));
+                }
+                *active = None;
+                let reply = ask(
+                    call,
+                    "У тебя уже есть спека или составим её вместе?".into(),
+                    &[
+                        (
+                            "Составим вместе",
+                            "Агент изучит проект и задаст по одному вопросу.",
+                        ),
+                        ("Есть спека", "Укажи путь или вставь текст."),
+                        ("Напишу сам", "Агент подождёт твоего черновика."),
+                        (CANCEL, "Остановить работу без правок."),
+                    ],
+                )
+                .await?;
+                *active = Some(Task::new(
+                    project,
+                    State::Interview {
+                        source: reply.clone(),
+                    },
+                ));
+                Ok(reply)
+            }
+            Self::Submit => {
+                // Invalidate any previous approval even if parsing or saving the replacement fails.
+                let previous = active.take();
+                let proposal: Proposal = parse_arguments(arguments)?;
+                let mut task = Task::new(
+                    project,
+                    State::Revision {
+                        proposal: Box::new(proposal.clone()),
+                        feedback: String::new(),
+                    },
+                );
+                if let Some(previous) = previous {
+                    match previous.state {
+                        State::Interview { .. } => task.id = previous.id,
+                        State::Revision {
+                            proposal: prior, ..
+                        } if prior.feature == proposal.feature => task.id = previous.id,
+                        _ => {}
+                    }
+                }
+                let result = submit(call, env, root, proposal, &mut task).await;
+                if result.is_ok()
+                    || matches!(&task.state, State::Revision {feedback,..} if !feedback.is_empty())
+                {
+                    *active = Some(task);
+                }
+                result
+            }
+            Self::Context | Self::Inspect => unreachable!(),
+        }
     }
 }
 
@@ -276,12 +378,13 @@ async fn ask(
         .map(|a| a.answers.as_slice())
         .unwrap_or_default();
     if answers.is_empty() || answers[0] == CANCEL || call.cancellation_token.is_cancelled() {
+        call.turn.extension_data.insert(Cancelled);
         return Err(error("Cancelled. Stop and wait for the user."));
     }
     Ok(answers.join("\n"))
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct Proposal {
     feature: String,
@@ -357,8 +460,10 @@ async fn project_root(env: &TurnEnvironment) -> io::Result<PathUri> {
 
 async fn submit(
     call: &ToolInvocation,
+    env: &TurnEnvironment,
+    root: PathUri,
     proposal: Proposal,
-    stage: &mut Stage,
+    task: &mut Task,
 ) -> Result<String, FunctionCallError> {
     let Proposal {
         feature,
@@ -379,21 +484,20 @@ async fn submit(
             "Expected YYYY-MM-DD-kebab-case and a short, plain-text summary",
         ));
     }
-    let env = selected_executor(&call.environments, &call.step_context.environments)?;
-    let root = project_root(env).await.map_err(error)?;
     let folder = root
         .join_descendant(&format!("specs/{feature}"))
         .map_err(error)?;
     let mut docs = Vec::new();
     let mut missing = Vec::new();
-    for (name, body) in [
-        ("mission.md".to_string(), mission),
-        ("tech-stack.md".to_string(), tech_stack),
-        ("roadmap.md".to_string(), roadmap),
-        (format!("{feature}/requirements.md"), requirements),
-        (format!("{feature}/plan.md"), plan),
-        (format!("{feature}/validation.md"), validation),
-    ] {
+    let mut approved_requirements = None;
+    for (name, body) in memory::document_names(&feature).into_iter().zip([
+        mission,
+        tech_stack,
+        roadmap,
+        requirements,
+        plan,
+        validation,
+    ]) {
         let path = root
             .join_descendant(&format!("specs/{name}"))
             .map_err(error)?;
@@ -411,6 +515,9 @@ async fn submit(
                 "Invalid or oversized Markdown for specs/{name}"
             )));
         }
+        if name.ends_with("/requirements.md") {
+            approved_requirements = Some(content.clone());
+        }
         if original.is_none() {
             missing.push(name);
         }
@@ -425,7 +532,6 @@ async fn submit(
     } else {
         format!("Создать в specs/ — {}", missing.join(", "))
     };
-    *stage = Stage::Cancelled;
     let reply = ask(
         call,
         format!("specs/{feature}/\n{summary}\n{action}"),
@@ -436,8 +542,10 @@ async fn submit(
         ],
     )
     .await?;
-    *stage = Stage::Drafting;
     if reply != APPROVE {
+        if let State::Revision { feedback, .. } = &mut task.state {
+            feedback.clone_from(&reply);
+        }
         return Err(error(format!(
             "Not approved. Discuss the requested changes and wait. User response: {reply}"
         )));
@@ -497,9 +605,15 @@ async fn submit(
     if call.cancellation_token.is_cancelled() {
         return Err(error("Cancelled before completing spec verification"));
     }
-    *stage = Stage::Approved;
+    task.approve(
+        &call.turn,
+        feature.clone(),
+        summary,
+        approved_requirements.expect("document set includes requirements"),
+    );
     Ok(format!(
-        "Approved and verified specs/{feature}/. Synchronize existing documents and roadmap before implementation."
+        "Approved and verified specs/{feature}/. Task ID {}. Synchronize existing documents and roadmap before implementation.",
+        task.id
     ))
 }
 

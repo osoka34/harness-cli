@@ -1,0 +1,305 @@
+//! Only a live chat can hold an approval. Disk discovery returns ordinary tool
+//! output and never recreates a grant from files or a serialized conversation.
+use super::MAX_DOC_BYTES;
+use super::Proposal;
+use super::error;
+use super::read_doc;
+use super::valid_feature;
+use crate::function_tool::FunctionCallError;
+use crate::session::turn_context::TurnContext;
+use crate::session::turn_context::TurnEnvironment;
+use codex_exec_server::GetMetadataOptions;
+use codex_utils_path_uri::PathUri;
+use serde::Deserialize;
+use serde_json::json;
+use std::io;
+use std::sync::Arc;
+use std::sync::Weak;
+use tokio::sync::Mutex;
+use uuid::Uuid;
+
+#[derive(Default)]
+pub(super) struct Memory(pub(super) Mutex<Option<Task>>);
+
+pub(super) struct Project {
+    root: PathUri,
+    environment: String,
+}
+
+impl Project {
+    pub(super) fn new(env: &TurnEnvironment, root: PathUri) -> Self {
+        Self {
+            root,
+            environment: env.selection.environment_id.clone(),
+        }
+    }
+
+    pub(super) fn matches(&self, task: &Task) -> bool {
+        self.root == task.project.root && self.environment == task.project.environment
+    }
+}
+
+pub(super) struct Task {
+    pub(super) id: Uuid,
+    project: Project,
+    pub(super) state: State,
+}
+
+pub(super) enum State {
+    Interview {
+        source: String,
+    },
+    Revision {
+        proposal: Box<Proposal>,
+        feedback: String,
+    },
+    Approved(Approval),
+}
+
+pub(super) struct Approval {
+    feature: String,
+    summary: String,
+    requirements: String,
+    // This is the only strong reference. Switching tasks or reauthorizing
+    // another turn invalidates the old turn, even for delayed tool calls.
+    owner: Arc<()>,
+}
+
+struct Grant(Weak<()>);
+
+pub(super) fn authorized(turn: &TurnContext) -> bool {
+    turn.extension_data
+        .get::<Grant>()
+        .is_some_and(|grant| grant.0.upgrade().is_some())
+}
+
+impl Task {
+    pub(super) fn new(project: Project, state: State) -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            project,
+            state,
+        }
+    }
+
+    pub(super) fn approve(
+        &mut self,
+        turn: &TurnContext,
+        feature: String,
+        summary: String,
+        requirements: String,
+    ) {
+        let owner = Arc::new(());
+        turn.extension_data.insert(Grant(Arc::downgrade(&owner)));
+        self.state = State::Approved(Approval {
+            feature,
+            summary,
+            requirements,
+            owner,
+        });
+    }
+
+    fn feature(&self) -> Option<&str> {
+        match &self.state {
+            State::Interview { .. } => None,
+            State::Revision { proposal, .. } => Some(&proposal.feature),
+            State::Approved(approval) => Some(&approval.feature),
+        }
+    }
+
+    fn description(&self) -> serde_json::Value {
+        match &self.state {
+            State::Interview { source } => {
+                json!({"task_id": self.id, "stage":"interview", "source":source})
+            }
+            State::Revision { proposal, feedback } => {
+                let mut draft = json!(proposal);
+                // Keep the entire draft in memory, but bound tool output on long interviews.
+                if let Some(fields) = draft.as_object_mut() {
+                    for field in fields.values_mut() {
+                        if let serde_json::Value::String(text) = field
+                            && text.len() > 4000
+                        {
+                            text.truncate(text.floor_char_boundary(4000));
+                            text.push_str("…");
+                        }
+                    }
+                }
+                json!({"task_id":self.id, "stage":"draft", "feature":proposal.feature, "draft":draft, "feedback":feedback})
+            }
+            State::Approved(approval) => {
+                json!({"task_id": self.id, "stage":"approved", "feature":approval.feature, "summary":approval.summary})
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Continuation {
+    task_id: Uuid,
+    feature: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Finish {
+    task_id: Uuid,
+}
+
+pub(super) fn finish(active: &mut Option<Task>, args: Finish) -> Result<String, FunctionCallError> {
+    if !active.as_ref().is_some_and(|task| task.id == args.task_id) {
+        return Err(error("No matching active task. Check spec_context."));
+    }
+    *active = None;
+    Ok("Task closed. The next change requires its own agreement.".into())
+}
+
+pub(super) async fn resume(
+    active: &mut Option<Task>,
+    turn: &TurnContext,
+    env: &TurnEnvironment,
+    args: Continuation,
+) -> Result<String, FunctionCallError> {
+    let Some(task) = active.as_ref() else {
+        return Err(error(
+            "No live agreement. Restore context with spec_context and request approval with submit_spec.",
+        ));
+    };
+    let State::Approved(approval) = &task.state else {
+        return Err(error(
+            "Finish the current interview and use submit_spec before editing.",
+        ));
+    };
+    if task.id != args.task_id || args.feature != approval.feature {
+        return Err(error(
+            "The task or feature does not match the live agreement. Use spec_context.",
+        ));
+    }
+    // A failed check must also invalidate the previous turn's grant. A cancelled
+    // read leaves the thread locked until another explicit approval.
+    let mut task = active.take().expect("checked above");
+    let State::Approved(approval) = &mut task.state else {
+        unreachable!()
+    };
+    approval.owner = Arc::new(());
+    for name in document_names(&args.feature) {
+        let path = task
+            .project
+            .root
+            .join_descendant(&format!("specs/{name}"))
+            .map_err(error)?;
+        let text = read_doc(env, &path)
+            .await
+            .map_err(error)?
+            .filter(|text| {
+                !text.trim().is_empty() && text.len() <= MAX_DOC_BYTES && !text.contains('\0')
+            })
+            .ok_or_else(|| {
+                error(format!(
+                    "Missing or invalid specs/{name}. Re-read and submit_spec."
+                ))
+            })?;
+        if name.ends_with("/requirements.md") && text != approval.requirements {
+            return Err(error(
+                "Requirements changed. Show the difference and use submit_spec for a new approval.",
+            ));
+        }
+    }
+    turn.extension_data
+        .insert(Grant(Arc::downgrade(&approval.owner)));
+    *active = Some(task);
+    Ok(format!(
+        "Continuing specs/{}/ within the approved scope.",
+        args.feature
+    ))
+}
+
+pub(super) fn document_names(feature: &str) -> [String; 6] {
+    [
+        "mission.md".into(),
+        "tech-stack.md".into(),
+        "roadmap.md".into(),
+        format!("{feature}/requirements.md"),
+        format!("{feature}/plan.md"),
+        format!("{feature}/validation.md"),
+    ]
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Lookup {
+    feature: Option<String>,
+}
+
+pub(super) async fn context(
+    active: Option<&Task>,
+    env: &TurnEnvironment,
+    project: &Project,
+    args: Lookup,
+) -> Result<String, FunctionCallError> {
+    if args
+        .feature
+        .as_deref()
+        .is_some_and(|name| !valid_feature(name))
+    {
+        return Err(error("Invalid feature folder"));
+    }
+    let base = project.root.join_descendant("specs").map_err(error)?;
+    let fs = env.environment().get_filesystem();
+    let sandbox = env.sandbox_context(None);
+    let mut folders = match fs
+        .get_metadata(
+            &base,
+            GetMetadataOptions {
+                follow_symlinks: false,
+            },
+            Some(&sandbox),
+        )
+        .await
+    {
+        Ok(meta) if meta.is_directory && !meta.is_symlink => fs
+            .read_directory(&base, Some(&sandbox))
+            .await
+            .map_err(error)?
+            .into_iter()
+            .filter(|entry| entry.is_directory && valid_feature(&entry.file_name))
+            .map(|entry| entry.file_name)
+            .collect::<Vec<_>>(),
+        Ok(_) => return Err(error("Expected a regular specs directory")),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(error(e)),
+    };
+    folders.sort_unstable_by(|a, b| b.cmp(a));
+    let selected = args
+        .feature
+        .as_deref()
+        .or_else(|| active.and_then(Task::feature))
+        .or_else(|| (active.is_none() && folders.len() == 1).then(|| folders[0].as_str()));
+    let mut documents = serde_json::Map::new();
+    let mut truncated = Vec::new();
+    for name in document_names(selected.unwrap_or_default())
+        .into_iter()
+        .take(if selected.is_some() { 6 } else { 3 })
+    {
+        let path = base.join_descendant(&name).map_err(error)?;
+        let text = read_doc(env, &path).await.map_err(error)?;
+        let excerpt = text.map(|text| {
+            let end = text.floor_char_boundary(6000);
+            if end < text.len() {
+                truncated.push(name.clone());
+            }
+            text[..end].to_owned()
+        });
+        documents.insert(name, json!(excerpt));
+    }
+    Ok(json!({
+        "active_task":active.map(Task::description),
+        "selected_feature":selected,
+        "folders":folders.iter().take(100).collect::<Vec<_>>(),
+        "total_folders":folders.len(),
+        "documents":documents,
+        "truncated":truncated,
+    })
+    .to_string())
+}
