@@ -35,7 +35,7 @@ Testing Guidelines
 
 Commit & Pull Request Guidelines
 
-- Summarize commit message conventions found in the project’s Git history.
+- Require Conventional Commits 1.0.0 (`type: description` or `type(scope): description`). Use Git history for compatible scope names and examples only.
 - Outline pull request requirements (descriptions, linked issues, screenshots, etc.).
 
 (Optional) Add other sections if relevant, such as Security & Configuration Tips, Architecture Overview, or Agent-Specific Instructions.

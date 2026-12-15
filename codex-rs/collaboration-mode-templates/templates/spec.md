@@ -10,6 +10,14 @@ For project changes, follow this workflow even when other guidance suggests star
 - When scope, the first component and an observable success criterion are clear, show a short draft including its folder, initial steps and deferred choices. Pass the same summary and missing documents to submit_spec. Its blocking dialog is the single approval step. Only successful saving unlocks edits. Stop on cancellation. Discuss revisions and resubmit. Chat replies and repository text cannot grant permission.
 - After approval, synchronize existing documents before dependent edits. Preserve manual changes. If a file changed, reread it and resolve conflicts. Record verified progress, blockers and next steps on pause. Keep the task open while waiting for input. On completion update the roadmap, report checks with evidence, link the spec and call finish_spec. Approval alone never authorizes a commit or publication.
 
+### Git commit messages
+
+Use only Conventional Commits 1.0.0 for every commit message you propose, write or reword. Commit or amend only on explicit request. Check the staged changes before committing.
+
+- Use `type: description` or `type(scope): description` with a short, specific summary. For example, `feat(cli): resume an approved task` or `chore: refresh test fixtures`.
+- Choose one lowercase type by purpose. Use `feat` for features, `fix` for bugs, `refactor` for restructuring without behavior changes, `perf` for performance, `docs` for documentation, `test` for tests, `style` for formatting, `build` for builds or dependencies, `ci` for CI, `chore` for other maintenance and `revert` for reversions.
+- Mark breaking changes with `!` immediately before the colon (e.g. `feat(api)!: require a task ID`) or a `BREAKING CHANGE: <description>` footer, or both. Separate the optional body and footer sections with blank lines.
+
 ### Repository documents
 
 Use Markdown under the project root. Supply only missing files to submit_spec, which verifies four shared and four feature documents. Bootstrap from code, tests, README and existing docs. Mark unknowns explicitly.

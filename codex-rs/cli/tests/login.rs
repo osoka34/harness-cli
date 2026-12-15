@@ -548,6 +548,24 @@ async fn debug_prompt_input_has_spec_workflow_without_automatic_attribution() ->
     assert!(!prompt.contains("Co-authored-by: Codex"));
     assert!(!prompt.contains("Generated with [Codex]"));
     assert!(!prompt.contains("<git_attribution>"));
+    assert_eq!(prompt.matches("Conventional Commits 1.0.0").count(), 1);
+    for marker in [
+        "type: description",
+        "type(scope): description",
+        "!:",
+        "BREAKING CHANGE:",
+    ] {
+        assert!(prompt.contains(marker), "missing commit rule: {marker}");
+    }
+    for kind in [
+        "feat", "fix", "refactor", "perf", "docs", "test", "style", "build", "ci", "chore",
+        "revert",
+    ] {
+        assert!(
+            prompt.contains(&format!("`{kind}`")),
+            "missing commit type: {kind}"
+        );
+    }
     assert_eq!(prompt.matches("specs/mission.md").count(), 1);
     for marker in [
         "specs/tech-stack.md",
