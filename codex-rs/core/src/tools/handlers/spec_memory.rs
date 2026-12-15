@@ -12,6 +12,8 @@ use codex_exec_server::GetMetadataOptions;
 use codex_utils_path_uri::PathUri;
 use serde::Deserialize;
 use serde_json::json;
+use sha1::Digest;
+use sha1::Sha1;
 use std::io;
 use std::sync::Arc;
 use std::sync::Weak;
@@ -285,6 +287,11 @@ pub(super) struct Lookup {
     feature: Option<String>,
 }
 
+// Optimistic version only. The dialog and the executor still check the actual contents.
+pub(super) fn requirements_version(text: &str) -> String {
+    format!("{:x}", Sha1::digest(text.as_bytes()))
+}
+
 pub(super) async fn context(
     active: Option<&Task>,
     env: &TurnEnvironment,
@@ -347,10 +354,14 @@ async fn read_context(
         .or_else(|| (active.is_none() && folders.len() == 1).then(|| folders[0].as_str()));
     let mut documents = serde_json::Map::new();
     let mut truncated = Vec::new();
+    let mut version = None;
     for file in spec_files(selected) {
         let name = file.path;
         let path = base.join_descendant(&name).map_err(error)?;
         let text = read_doc(env, &path).await.map_err(error)?;
+        if file.key == "requirements" {
+            version = text.as_deref().map(requirements_version);
+        }
         let excerpt = text.map(|text| {
             let end = text.floor_char_boundary(6000);
             if end < text.len() {
@@ -368,6 +379,7 @@ async fn read_context(
     Ok(json!({
         "active_task":active.map(Task::description),
         "selected_feature":selected,
+        "requirements_version":version,
         "folders":folders.iter().take(100).collect::<Vec<_>>(),
         "total_folders":folders.len(),
         "documents":documents,

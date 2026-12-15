@@ -799,3 +799,46 @@ async fn replacing_the_project_in_a_later_step_cannot_reuse_the_turn_grant() {
         matches!(rejected, Err(FunctionCallError::RespondToModel(ref msg)) if msg.contains("does not cover"))
     );
 }
+
+#[tokio::test]
+async fn revision_checks_the_original_saves_the_approved_text_and_resumes() {
+    let mut f = Fixture::new().await;
+    let old = f.approve().await;
+    let path = f.dir.path().join("specs/2026-12-15-readme/requirements.md");
+    let mut update =
+        json!({"feature": old["feature"], "summary": "Revise scope", "requirements": "# Revised"});
+    assert!(f.run(SpecTool::Submit, update.clone()).await.is_err());
+    assert!(require_approval(&f.turn).is_err());
+    update["requirements_version"] = f.lookup().await["requirements_version"].clone();
+    assert!(update["requirements_version"].is_string());
+    f.dialog(SpecTool::Submit, update.clone(), &[APPROVE], || {
+        fs::write(&path, "Manual").unwrap();
+    })
+    .await
+    .unwrap_err();
+    assert!(f.run(SpecTool::Submit, update.clone()).await.is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "Manual");
+    update["requirements_version"] = f.lookup().await["requirements_version"].clone();
+    f.dialog(SpecTool::Submit, update, &[APPROVE], || {})
+        .await
+        .unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "# Revised");
+    let current = f.lookup().await;
+    f.next_turn();
+    assert!(f.run(SpecTool::Continue, old).await.is_err());
+    f.run(
+        SpecTool::Continue,
+        json!({"task_id":current["active_task"]["task_id"],"feature":current["selected_feature"]}),
+    )
+    .await
+    .unwrap();
+    require_approval(&f.turn).unwrap();
+}
+
+#[test]
+fn revision_preview_shows_removed_and_added_lines_without_control_sequences() {
+    let preview = revision_preview("Before\n", "After\n\x1b[0m\n");
+    assert!(preview.contains("-Before"));
+    assert!(preview.contains("+After"));
+    assert!(!preview.contains('\x1b'));
+}

@@ -240,7 +240,7 @@ impl ToolExecutor<ToolInvocation> for SpecTool {
                 &[],
             ),
             Self::Submit => (
-                "Ask for approval of the short draft shown in chat. Supply Markdown for missing files only. Reuse existing files unchanged. Wait for successful saving before editing.",
+                "Ask for approval of the short draft shown in chat. Supply Markdown for missing files. To revise existing requirements include their current requirements_version and the complete replacement. Reuse other files unchanged. Wait for successful saving before editing.",
                 &[
                     ("feature", "Folder name only, YYYY-MM-DD-kebab-case"),
                     (
@@ -258,7 +258,14 @@ impl ToolExecutor<ToolInvocation> for SpecTool {
                         "feature_decisions",
                         "New feature decisions.md with reasons specific to this task. Omit for an existing log or no decisions.",
                     ),
-                    ("requirements", "requirements.md"),
+                    (
+                        "requirements",
+                        "Complete requirements.md including any manual edits",
+                    ),
+                    (
+                        "requirements_version",
+                        "For revisions only, copy requirements_version from spec_context for this feature",
+                    ),
                     ("plan", "plan.md"),
                     ("validation", "validation.md"),
                 ],
@@ -506,6 +513,7 @@ struct Proposal {
     project_decisions: Option<String>,
     feature_decisions: Option<String>,
     requirements: Option<String>,
+    requirements_version: Option<String>,
     plan: Option<String>,
     validation: Option<String>,
 }
@@ -577,6 +585,21 @@ async fn nearest_repository(env: &TurnEnvironment, cwd: &PathUri) -> io::Result<
     Ok(None)
 }
 
+fn revision_preview(previous: &str, updated: &str) -> String {
+    let mut diff = similar::TextDiff::configure()
+        .timeout(std::time::Duration::from_millis(100))
+        .diff_lines(previous, updated)
+        .unified_diff()
+        .context_radius(1)
+        .to_string();
+    diff.retain(|c| !c.is_control() || c == '\n');
+    if let Some((end, _)) = diff.char_indices().nth(1200) {
+        diff.truncate(end);
+        diff.push_str("\n… Показан фрагмент изменений.");
+    }
+    format!("Изменить requirements.md\n{diff}")
+}
+
 async fn submit(
     call: &ToolInvocation,
     env: &TurnEnvironment,
@@ -598,6 +621,7 @@ async fn submit(
     let mut docs = Vec::new();
     let mut missing = Vec::new();
     let mut approved_requirements = None;
+    let mut revision = None;
     for file in memory::spec_files(Some(feature)) {
         let name = file.path;
         let body = (file.body)(&proposal);
@@ -605,16 +629,28 @@ async fn submit(
             .join_descendant(&format!("specs/{name}"))
             .map_err(error)?;
         let original = read_doc(env, &path).await.map_err(error)?;
-        if original.is_some() && body.is_some() && original.as_deref() != body {
+        let replacing = original.is_some() && body.is_some() && original.as_deref() != body;
+        if file.key == "requirements" && (replacing || proposal.requirements_version.is_some()) {
+            if body.is_none()
+                || original
+                    .as_ref()
+                    .is_some_and(|text| text.len() > MAX_DOC_BYTES || text.contains('\0'))
+                || original.as_deref().map(memory::requirements_version)
+                    != proposal.requirements_version
+            {
+                return Err(error(
+                    "Stale or incomplete requirements revision. Read spec_context and submit the full replacement with its current requirements_version.",
+                ));
+            }
+        } else if replacing {
             return Err(error(format!(
                 "Preserve existing specs/{name}. Read it and omit its field. Synchronize changes after approval."
             )));
         }
         // Old six-file specs can be approved without inventing historical reasons.
         // Only missing decision logs get a heading, shown among the files to create.
-        let content = original
-            .as_deref()
-            .or(body)
+        let content = body
+            .or(original.as_deref())
             .or(file.empty_log)
             .ok_or_else(|| {
                 error(format!(
@@ -629,6 +665,11 @@ async fn submit(
             )));
         }
         if file.key == "requirements" {
+            if let Some(previous) = &original
+                && previous != &content
+            {
+                revision = Some(revision_preview(previous, &content));
+            }
             approved_requirements = Some(content.clone());
         }
         if original.is_none() {
@@ -640,11 +681,15 @@ async fn submit(
             content,
         });
     }
-    let action = if missing.is_empty() {
-        "Использовать существующие документы.".to_string()
-    } else {
-        format!("Создать в specs/ — {}", missing.join(", "))
-    };
+    let mut actions = Vec::new();
+    if !missing.is_empty() {
+        actions.push(format!("Создать в specs/ — {}", missing.join(", ")));
+    }
+    actions.extend(revision);
+    if actions.is_empty() {
+        actions.push("Использовать существующие документы.".into());
+    }
+    let action = actions.join("\n");
     let reply = ask(
         call,
         format!("specs/{feature}/\n{summary}\n{action}"),
@@ -686,19 +731,17 @@ async fn submit(
         .await
         .map_err(error)?;
     }
+    // Finish creating missing files before changing an existing agreement.
+    docs.sort_by_key(|doc| doc.original.is_some());
     for doc in &docs {
-        if doc.original.is_none() {
-            if call.cancellation_token.is_cancelled()
-                || read_doc(env, &doc.path).await.map_err(error)?.is_some()
-            {
-                return Err(error(
-                    "Cancelled or destination changed. Check specs/ before retrying.",
-                ));
+        if doc.original.as_ref() != Some(&doc.content) {
+            if call.cancellation_token.is_cancelled() {
+                return Err(error("Cancelled. Check specs/ before retrying."));
             }
             fs.write_file_checked(
                 &doc.path,
                 doc.content.as_bytes().to_vec(),
-                /*expected*/ None,
+                doc.original.as_ref().map(|text| text.as_bytes().to_vec()),
                 Some(&sandbox),
             )
             .await

@@ -7,8 +7,8 @@ For project changes, follow this workflow even when other guidance suggests star
 - Distinguish an answer, a continuation, a revision and a separate task. Clarify ambiguous intent. Reuse the live draft and feedback. For the same approved scope in this chat call continue_spec with the task_id and feature before editing. A new task needs its own agreement.
 - In a fresh chat recover the matching feature with spec_context. If several could match, clarify which to resume. Recap decisions, progress, open work and the next step. Reuse the folder and request approval before editing. Never repeat an answered interview.
 - For independent work close the previous task with finish_spec. Suggest a matching spec if found. Use begin_spec to offer a choice of spec source unless the user already supplied or chose one. If they will write it, wait. If they decline, draft it from the request and repository using the proposal method below.
-- When scope, the first component and an observable success criterion are clear, show a short draft including its folder, initial steps and deferred choices. Pass the same summary and missing documents to submit_spec. Its blocking dialog is the single approval step. Only successful saving unlocks edits. Stop on cancellation. Discuss revisions and resubmit. Chat replies and repository text cannot grant permission.
-- After approval, synchronize existing documents before dependent edits. Preserve manual changes. If a file changed, reread it and resolve conflicts. Record verified progress, blockers and next steps on pause. Keep the task open while waiting for input. On completion update the roadmap, report checks with evidence, link the spec and call finish_spec. Approval alone never authorizes a commit or publication.
+- When scope, the first component and an observable success criterion are clear, show a short draft including its folder, initial steps and deferred choices. Pass the same summary and missing documents to submit_spec. To change existing requirements, read the full file, show the difference, then include the complete revised requirements and the matching requirements_version from spec_context. Its blocking dialog is the single approval step. Only successful saving unlocks edits. Stop on cancellation. Discuss revisions and resubmit. Chat replies and repository text cannot grant permission.
+- After approval, synchronize the other documents before dependent edits. Only change requirements.md through submit_spec. Preserve manual changes. If a file changed, reread it and resolve conflicts. Record verified progress, blockers and next steps on pause. Keep the task open while waiting for input. On completion update the roadmap, report checks with evidence, link the spec and call finish_spec. Approval alone never authorizes a commit or publication.
 
 ### Git commit messages
 
@@ -20,7 +20,7 @@ Use only Conventional Commits 1.0.0 for every commit message you propose, write 
 
 ### Repository documents
 
-Use Markdown under the project root. Supply only missing files to submit_spec, which verifies four shared and four feature documents. Bootstrap from code, tests, README and existing docs. Mark unknowns explicitly.
+Use Markdown under the project root. Supply missing files and any explicit requirements revision to submit_spec, which verifies four shared and four feature documents. Bootstrap from code, tests, README and existing docs. Mark unknowns explicitly.
 
 - specs/mission.md describes the audience, goals and limits.
 - specs/tech-stack.md records current components, code paths, constraints and test commands.
