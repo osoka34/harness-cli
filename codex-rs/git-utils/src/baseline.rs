@@ -23,8 +23,7 @@ const MAX_BASELINE_FILE_BYTES: u64 = 10 * 1024 * 1024;
 const BASELINE_VERSION_FILE: &str = "codex-baseline-version";
 const BASELINE_VERSION: &[u8] = b"1\n";
 
-const BASELINE_COMMIT_MESSAGE: &str =
-    "Initialize Codex git baseline\n\nCo-authored-by: Codex <noreply@openai.com>";
+const BASELINE_COMMIT_MESSAGE: &str = "Initialize git baseline";
 
 /// File-level change status between a git baseline and the current directory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -199,7 +198,7 @@ fn reset_git_repository_sync(root: &Path, contents: BaselineContents) -> anyhow:
         BaselineContents::Empty => repo.write_object(Tree::default())?.detach(),
         BaselineContents::Current => write_tree(&repo, root)?,
     };
-    let signature = codex_signature();
+    let signature = baseline_signature();
     let mut time = gix::date::parse::TimeBuf::default();
     let signature = signature.to_ref(&mut time);
     repo.commit_as(
@@ -259,10 +258,10 @@ pub async fn diff_since_latest_init(root: &Path) -> anyhow::Result<GitBaselineDi
     .await
 }
 
-fn codex_signature() -> gix::actor::Signature {
+fn baseline_signature() -> gix::actor::Signature {
     gix::actor::Signature {
-        name: "Codex".into(),
-        email: "noreply@openai.com".into(),
+        name: "Local baseline".into(),
+        email: "baseline@localhost.invalid".into(),
         time: gix::date::Time {
             seconds: chrono::Utc::now().timestamp(),
             offset: 0,
@@ -686,6 +685,10 @@ mod tests {
 
         assert!(root.join(".git").is_dir());
         assert!(root.join(".git/index").is_file());
+        assert_eq!(
+            git_stdout(&root, &["log", "-1", "--format=%an <%ae>%n%B"]).trim(),
+            "Local baseline <baseline@localhost.invalid>\nInitialize git baseline"
+        );
         let diff = diff_since_latest_init(&root).await.expect("diff");
         assert!(!diff.has_changes());
         assert_eq!(diff.unified_diff, "");

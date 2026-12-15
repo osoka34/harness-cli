@@ -576,8 +576,6 @@ enabled = false
                         goal_service: Arc::new(codex_goal_extension::GoalService::new()),
                         environment_manager: Arc::clone(&environment_manager),
                         executor_skill_provider: Arc::clone(&executor_skill_provider),
-                        git_attribution_base_url: good_config.chatgpt_base_url.clone(),
-                        http_client_factory: good_config.http_client_factory(),
                         queue_service: None,
                         turn_start_admission: None,
                     },

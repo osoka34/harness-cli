@@ -18,7 +18,6 @@ use codex_extension_api::ExtensionWarning;
 use codex_extension_api::TurnStartAdmission;
 use codex_goal_extension::GoalExtensionConfig;
 use codex_goal_extension::GoalService;
-use codex_http_client::HttpClientFactory;
 use codex_login::AuthManager;
 use codex_protocol::ThreadId;
 use codex_protocol::protocol::Event;
@@ -45,8 +44,6 @@ pub(crate) struct ThreadExtensionDependencies {
     pub(crate) environment_manager: Arc<EnvironmentManager>,
     pub(crate) executor_skill_provider: Arc<dyn codex_skills_extension::SkillProvider>,
     pub(crate) cloud_skill_provider: Option<Arc<dyn codex_skills_extension::SkillProvider>>,
-    pub(crate) git_attribution_base_url: String,
-    pub(crate) http_client_factory: HttpClientFactory,
     /// Process-scoped queue shared by idle dispatch and app-server requests.
     pub(crate) queue_service: Option<Arc<QueuedItemService>>,
     pub(crate) turn_start_admission: Option<Arc<dyn TurnStartAdmission>>,
@@ -68,8 +65,6 @@ pub(crate) fn thread_extensions(
         environment_manager,
         executor_skill_provider,
         cloud_skill_provider,
-        git_attribution_base_url,
-        http_client_factory,
         queue_service,
         turn_start_admission,
     } = dependencies;
@@ -109,12 +104,7 @@ pub(crate) fn thread_extensions(
             },
         );
     }
-    codex_git_attribution::install(
-        &mut builder,
-        auth_manager.clone(),
-        git_attribution_base_url,
-        http_client_factory,
-    );
+    codex_git_attribution::install(&mut builder);
     let board_manager = thread_manager.clone();
     let board_host =
         move |root| codex_agent_message_board_host::local_board_host(board_manager.clone(), root);

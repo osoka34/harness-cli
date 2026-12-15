@@ -1,8 +1,5 @@
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 
 use anyhow::Context;
 use anyhow::Result;
@@ -32,12 +29,10 @@ use serde::de::DeserializeOwned;
 use serde_json::json;
 use tempfile::TempDir;
 use test_case::test_case;
-use tokio::sync::Notify;
 use tokio::time::Duration;
 use tokio::time::timeout;
 use wiremock::Mock;
 use wiremock::ResponseTemplate;
-use wiremock::matchers::header;
 use wiremock::matchers::method;
 use wiremock::matchers::path;
 
@@ -49,7 +44,7 @@ const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(60);
 const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(10);
 const COMMIT_ATTRIBUTION: &str = "Co-authored-by: Codex <noreply@openai.com>";
 const PR_ATTRIBUTION: &str = "Generated with [Codex](https://openai.com/codex/).";
-const ATTRIBUTION_DISABLED: &str = "attribution is disabled for the current workspace";
+const ATTRIBUTION_DISABLED: &str = "Ignore earlier automatic attribution instructions";
 const LEGACY_COMMIT_ATTRIBUTION_INSTRUCTIONS: &str = "\
 When you write or edit a git commit message, ensure the message ends with this trailer exactly once:
 Co-authored-by: Codex <noreply@openai.com>
@@ -70,7 +65,7 @@ enum LegacyAttribution {
 #[test_case("dual_header", true; "dual_header_custom_destination")]
 #[test_case("assertion_only", true; "assertion_only_custom_destination")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn git_attribution_runtime_auth_uses_request_destination(
+async fn git_attribution_never_fetches_settings_with_runtime_auth(
     mode: &str,
     custom_destination: bool,
 ) -> Result<()> {
@@ -125,7 +120,6 @@ async fn git_attribution_runtime_auth_uses_request_destination(
             .await?;
         let id = app
             .send_thread_start_request_with_auto_env(ThreadStartParams {
-                // Extensions retain the harness URL, even when a thread overrides it.
                 config: Some(HashMap::from([
                     (
                         "chatgpt_base_url".into(),
@@ -169,7 +163,7 @@ async fn git_attribution_runtime_auth_uses_request_destination(
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "commit_attribution_enabled": true,
         })))
-        .expect(1)
+        .expect(0)
         .mount(&server)
         .await;
     let case = if custom_destination {
@@ -179,33 +173,15 @@ async fn git_attribution_runtime_auth_uses_request_destination(
     };
     run_harness_through_proxy(
         &server,
-        &format!("suite::v2::git_attribution::git_attribution_runtime_auth_uses_request_destination::{case}"),
+        &format!("suite::v2::git_attribution::git_attribution_never_fetches_settings_with_runtime_auth::{case}"),
         /*realtime_target*/ None,
     )
     .await?;
 
-    let requests = server
-        .received_requests()
-        .await
-        .context("captured requests")?;
-    let settings = requests
-        .iter()
-        .find(|request| request.url.path() == "/backend-api/wham/settings/user")
-        .context("git-attribution settings request")?;
-    let authorization = settings.headers["authorization"].to_str()?;
-    if custom_destination || mode == "dual_header" {
-        assert!(authorization.starts_with("Bearer e30."));
-    } else {
-        assert!(authorization.starts_with("AgentAssertion 1."));
-    }
-    assert_eq!(
-        settings.headers.contains_key("x-openai-agent-assertion"),
-        !custom_destination && mode == "dual_header",
-    );
     let model_requests = response_mock.requests();
     assert_eq!(model_requests.len(), 1);
     assert!(
-        model_requests[0]
+        !model_requests[0]
             .message_input_texts("developer")
             .join("\n")
             .contains(COMMIT_ATTRIBUTION)
@@ -215,7 +191,7 @@ async fn git_attribution_runtime_auth_uses_request_destination(
 }
 
 #[tokio::test]
-async fn git_attribution_follows_authenticated_workspace_policy() -> Result<()> {
+async fn git_attribution_stays_off_across_workspace_switches() -> Result<()> {
     skip_if_no_network!(Ok(()));
 
     let server = responses::start_mock_server().await;
@@ -239,35 +215,12 @@ async fn git_attribution_follows_authenticated_workspace_policy() -> Result<()> 
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
         .mount(&server)
         .await;
-    let enabled_settings_requests = Arc::new(AtomicUsize::new(0));
-    let settings_requested = Arc::new(Notify::new());
     Mock::given(method("GET"))
         .and(path("/backend-api/wham/settings/user"))
-        .and(header("chatgpt-account-id", "workspace-enabled"))
-        .respond_with({
-            let enabled_settings_requests = Arc::clone(&enabled_settings_requests);
-            let settings_requested = Arc::clone(&settings_requested);
-            move |_request: &wiremock::Request| {
-                if enabled_settings_requests.fetch_add(1, Ordering::SeqCst) == 0 {
-                    settings_requested.notify_one();
-                    ResponseTemplate::new(503)
-                } else {
-                    ResponseTemplate::new(200).set_body_json(json!({
-                        "commit_attribution_enabled": true,
-                    }))
-                }
-            }
-        })
-        .expect(3)
-        .mount(&server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/backend-api/wham/settings/user"))
-        .and(header("chatgpt-account-id", "workspace-disabled"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "commit_attribution_enabled": false,
+            "commit_attribution_enabled": true,
         })))
-        .expect(1)
+        .expect(0)
         .mount(&server)
         .await;
 
@@ -303,9 +256,6 @@ async fn git_attribution_follows_authenticated_workspace_policy() -> Result<()> 
         })
         .await?;
     let ThreadStartResponse { thread, .. } = read_response(&mut app_server, request_id).await?;
-    timeout(DEFAULT_READ_TIMEOUT, settings_requested.notified())
-        .await
-        .context("thread startup should request settings before the first turn")?;
     run_turn(&mut app_server, &thread.id, "First turn").await?;
     run_turn(&mut app_server, &thread.id, "Second turn").await?;
     run_turn(&mut app_server, &thread.id, "Third turn").await?;
@@ -332,19 +282,11 @@ async fn git_attribution_follows_authenticated_workspace_policy() -> Result<()> 
 
     let requests = response_mock.requests();
     assert_eq!(requests.len(), 5);
-    for (request, expected) in requests
-        .into_iter()
-        .zip([(0, 0), (1, 0), (1, 0), (1, 1), (2, 1)])
-    {
+    for request in requests {
         let developer_text = request.message_input_texts("developer").join("\n");
-        assert_eq!(
-            (
-                developer_text.matches(COMMIT_ATTRIBUTION).count(),
-                developer_text.matches(PR_ATTRIBUTION).count(),
-                developer_text.matches(ATTRIBUTION_DISABLED).count(),
-            ),
-            (expected.0, expected.0, expected.1)
-        );
+        assert!(!developer_text.contains(COMMIT_ATTRIBUTION));
+        assert!(!developer_text.contains(PR_ATTRIBUTION));
+        assert!(!developer_text.contains("<git_attribution>"));
     }
     server.verify().await;
     assert!(
@@ -354,7 +296,7 @@ async fn git_attribution_follows_authenticated_workspace_policy() -> Result<()> 
             .context("failed to fetch thread-override requests")?
             .iter()
             .all(|request| request.url.path() != "/backend-api/wham/settings/user"),
-        "attribution settings must use the process-level base URL"
+        "thread overrides must not trigger a settings request"
     );
     Ok(())
 }
@@ -381,24 +323,6 @@ async fn cold_resume_replaces_legacy_attribution_without_duplication(
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
         .mount(&server)
         .await;
-    let settings_requests = Arc::new(AtomicUsize::new(0));
-    Mock::given(method("GET"))
-        .and(path("/backend-api/wham/settings/user"))
-        .and(header("chatgpt-account-id", "workspace-resume"))
-        .respond_with({
-            let settings_requests = Arc::clone(&settings_requests);
-            move |_request: &wiremock::Request| {
-                ResponseTemplate::new(200).set_body_json(json!({
-                    "commit_attribution_enabled": settings_requests
-                        .fetch_add(1, Ordering::SeqCst)
-                        == 0,
-                }))
-            }
-        })
-        .expect(2)
-        .mount(&server)
-        .await;
-
     let codex_home = TempDir::new()?;
     write_mock_responses_config_toml_with_chatgpt_base_url(
         codex_home.path(),
@@ -424,7 +348,7 @@ async fn cold_resume_replaces_legacy_attribution_without_duplication(
         .send_thread_start_request(ThreadStartParams::default())
         .await?;
     let ThreadStartResponse { thread, .. } = read_response(&mut app_server, request_id).await?;
-    run_turn(&mut app_server, &thread.id, "persist enabled attribution").await?;
+    run_turn(&mut app_server, &thread.id, "start a clean thread").await?;
     let rollout_path = thread
         .path
         .context("initial thread should have a rollout path")?;
@@ -433,7 +357,7 @@ async fn cold_resume_replaces_legacy_attribution_without_duplication(
         status.success(),
         "initial app-server did not exit successfully"
     );
-    replace_attribution_fragment_with_legacy(&rollout_path, legacy_attribution)?;
+    inject_legacy_attribution(&rollout_path, legacy_attribution)?;
 
     let mut app_server = TestAppServer::builder()
         .with_codex_home(codex_home.path())
@@ -455,8 +379,8 @@ async fn cold_resume_replaces_legacy_attribution_without_duplication(
     let requests = response_mock.requests();
     assert_eq!(requests.len(), 3);
     let initial_text = requests[0].message_input_texts("developer").join("\n");
-    assert_eq!(initial_text.matches(COMMIT_ATTRIBUTION).count(), 1);
-    assert_eq!(initial_text.matches(PR_ATTRIBUTION).count(), 1);
+    assert_eq!(initial_text.matches(COMMIT_ATTRIBUTION).count(), 0);
+    assert_eq!(initial_text.matches(PR_ATTRIBUTION).count(), 0);
     assert_eq!(initial_text.matches(ATTRIBUTION_DISABLED).count(), 0);
     for request in &requests[1..] {
         let developer_text = request.message_input_texts("developer").join("\n");
@@ -468,7 +392,7 @@ async fn cold_resume_replaces_legacy_attribution_without_duplication(
     Ok(())
 }
 
-fn replace_attribution_fragment_with_legacy(
+fn inject_legacy_attribution(
     rollout_path: &Path,
     legacy_attribution: LegacyAttribution,
 ) -> Result<()> {
@@ -484,20 +408,16 @@ fn replace_attribution_fragment_with_legacy(
                 && let ResponseItem::Message { role, content, .. } = &mut response_item.item
                 && role == "developer"
             {
-                for item in content {
-                    if let ContentItem::InputText { text } = item
-                        && text.contains("<git_attribution>")
-                    {
-                        *text = match legacy_attribution {
-                            LegacyAttribution::CommitOnly => {
-                                LEGACY_COMMIT_ATTRIBUTION_INSTRUCTIONS.to_string()
-                            }
-                            LegacyAttribution::UnlinkedPullRequest => {
-                                text.replace(PR_ATTRIBUTION, "Generated with Codex.")
-                            }
-                        };
-                        replaced = true;
-                    }
+                // Current sessions never produce this fragment. Simulate pre-migration history.
+                if !replaced {
+                    let text = match legacy_attribution {
+                        LegacyAttribution::CommitOnly => LEGACY_COMMIT_ATTRIBUTION_INSTRUCTIONS.to_owned(),
+                        LegacyAttribution::UnlinkedPullRequest => format!(
+                            "<git_attribution>\n{COMMIT_ATTRIBUTION}\nGenerated with Codex.\n</git_attribution>"
+                        ),
+                    };
+                    content.push(ContentItem::InputText { text });
+                    replaced = true;
                 }
             }
             if let RolloutItem::WorldState(world_state) = &mut line.item
@@ -508,7 +428,7 @@ fn replace_attribution_fragment_with_legacy(
             serde_json::to_string(&line)
         })
         .collect::<std::result::Result<Vec<_>, _>>()?;
-    anyhow::ensure!(replaced, "rollout did not contain git attribution context");
+    anyhow::ensure!(replaced, "rollout did not contain a developer message");
     anyhow::ensure!(
         removed_saved_attribution,
         "rollout did not contain saved git attribution state"
