@@ -2,6 +2,8 @@
 //! approved requirements. A transcript or a file alone cannot authorize edits.
 #[path = "spec_memory.rs"]
 mod memory;
+#[path = "spec_repository.rs"]
+mod repository;
 
 use crate::function_tool::FunctionCallError;
 use crate::session::turn_context::TurnContext;
@@ -140,7 +142,7 @@ pub(crate) fn require_approval(turn: &TurnContext) -> Result<ApprovalCheck, Func
     }
     if turn.mode() == ModeKind::Plan {
         return Err(error(
-            "Plan is read-only. Use inspect_project for files and directories.",
+            "Plan is read-only. Use inspect_project for files and inspect_repository for Git and literal search.",
         ));
     }
     if let Some(grant) = turn.extension_data.get::<Grant>()
@@ -149,13 +151,14 @@ pub(crate) fn require_approval(turn: &TurnContext) -> Result<ApprovalCheck, Func
         return Ok(ApprovalCheck(Some(grant)));
     }
     Err(error(
-        "Spec approval required. Use inspect_project for read-only work. Use spec_context to check the task. For the same approved work use continue_spec. For new work use begin_spec if needed, then submit_spec.",
+        "Spec approval required. Use inspect_project for files and inspect_repository for Git and literal search. Use spec_context to check the task. For the same approved work use continue_spec. For new work use begin_spec if needed, then submit_spec.",
     ))
 }
 
 pub(crate) fn register(turn: &TurnContext, registry: &mut ToolRegistry) {
     if enabled(turn) {
         registry.add_with_exposure(SpecTool::Inspect, ToolExposure::DirectModelOnly);
+        registry.add_with_exposure(SpecTool::Repository, ToolExposure::DirectModelOnly);
         registry.add_with_exposure(SpecTool::Context, ToolExposure::DirectModelOnly);
         if turn.mode() != ModeKind::Plan {
             registry.add_with_exposure(SpecTool::Continue, ToolExposure::DirectModelOnly);
@@ -172,6 +175,7 @@ fn error(message: impl ToString) -> FunctionCallError {
 
 enum SpecTool {
     Inspect,
+    Repository,
     Context,
     Continue,
     Finish,
@@ -209,6 +213,22 @@ impl ToolExecutor<ToolInvocation> for SpecTool {
                     ("offset", "Optional zero-based line or entry offset."),
                 ],
                 &["path"],
+            ),
+            Self::Repository => (
+                "Read Git status, commit log, working-tree diff, staged diff or merge base, or search project text literally. No spec approval needed. For the next page repeat the query with the returned next_offset as offset.",
+                &[
+                    (
+                        "operation",
+                        "Use staged for the index, diff without revision for unstaged changes, or search for literal text.",
+                    ),
+                    (
+                        "revision",
+                        "Optional ref or commit for log, diff and staged. For log or diff also accepts A..B or A...B (e.g. origin/main...HEAD). Required for merge_base against HEAD.",
+                    ),
+                    ("query", "Single-line literal text for search only."),
+                    ("offset", "Optional zero-based output byte offset."),
+                ],
+                &["operation"],
             ),
             Self::Context => (
                 "Read the live task, saved spec folders, roadmap and document excerpts, including both decision logs (newest entries first in priority). Use before continuing work or when restoring a chat. Never grants permission.",
@@ -285,6 +305,11 @@ impl ToolExecutor<ToolInvocation> for SpecTool {
                         let description = Some(help.to_string());
                         let schema = if *key == "offset" {
                             JsonSchema::integer(description)
+                        } else if *key == "operation" {
+                            JsonSchema::string_enum(
+                                repository::OPERATIONS.into_iter().map(Into::into).collect(),
+                                description,
+                            )
                         } else if *key == "new_task" {
                             JsonSchema::boolean(description)
                         } else {
@@ -309,6 +334,7 @@ impl SpecTool {
     fn name(&self) -> &'static str {
         match self {
             Self::Inspect => "inspect_project",
+            Self::Repository => "inspect_repository",
             Self::Context => "spec_context",
             Self::Continue => "continue_spec",
             Self::Finish => "finish_spec",
@@ -338,6 +364,8 @@ impl SpecTool {
             inspect(env, parse_arguments(&arguments)?)
                 .await
                 .map_err(error)?
+        } else if matches!(self, Self::Repository) {
+            repository::inspect(env, parse_arguments(&arguments)?).await?
         } else {
             self.task_call(&call, env, &arguments).await?
         };
@@ -457,7 +485,7 @@ impl SpecTool {
                 }
                 result
             }
-            Self::Context | Self::Inspect => unreachable!(),
+            Self::Context | Self::Inspect | Self::Repository => unreachable!(),
         }
     }
 }
