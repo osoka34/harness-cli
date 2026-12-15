@@ -5,6 +5,9 @@ use crate::session::session::Session;
 use crate::session::step_context::StepContext;
 use crate::session::tests::make_session_and_context_with_rx;
 use crate::state::ActiveTurn;
+use crate::tools::code_mode::CodeModeExecuteHandler;
+use crate::tools::code_mode::CodeModeWaitHandler;
+use crate::tools::code_mode::execute_spec::create_code_mode_tool;
 use crate::tools::context::ToolCallSource;
 use crate::tools::handlers::apply_patch::ApplyPatchHandler;
 use crate::tools::handlers::dynamic::DynamicToolHandler;
@@ -729,16 +732,34 @@ async fn explicit_environment_routes_spec_tools_and_limits_the_grant() {
     let task = &context["active_task"];
     assert_eq!(task["stage"], "approved");
 
-    // Identical roots on different executors must not share approval.
-    let rejected = registry
-        .dispatch_any_with_state(
-            f.call(
-                "exec_command",
-                json!({"cmd":"echo blocked","environment_id":original}),
-            ),
-            None,
-        )
-        .await;
+    let approval = require_approval(&f.turn).unwrap();
+    let exec = CodeModeExecuteHandler::new(
+        create_code_mode_tool(String::new()),
+        vec![],
+        codex_code_mode::ToolCatalogFormat::Legacy,
+    );
+    let wait = CodeModeWaitHandler::new(None, None);
+    for handler in [&exec as &dyn CoreToolRuntime, &wait] {
+        let mut wrapper = f.call(&handler.tool_name().name, json!({}));
+        wrapper.environments = handler.environments_for_input(&wrapper).unwrap();
+        assert_eq!(wrapper.environments.single_id(), Some("other"));
+        approval.check_target(&wrapper).await.unwrap();
+        Arc::make_mut(&mut wrapper.step_context)
+            .environments
+            .environments
+            .truncate(1);
+        assert!(approval.check_target(&wrapper).await.is_err());
+    }
+    // A nested tool still cannot access a different executor with an identical root.
+    let mut nested = f.call(
+        "exec_command",
+        json!({"cmd":"echo blocked","environment_id":original}),
+    );
+    nested.source = ToolCallSource::CodeMode {
+        cell_id: "cell".into(),
+        runtime_tool_call_id: "nested".into(),
+    };
+    let rejected = registry.dispatch_any_with_state(nested, None).await;
     assert!(
         matches!(rejected, Err(FunctionCallError::RespondToModel(ref msg)) if msg.contains("does not cover"))
     );
@@ -746,7 +767,6 @@ async fn explicit_environment_routes_spec_tools_and_limits_the_grant() {
         "exec_command",
         json!({"cmd":"echo allowed","environment_id":"other"}),
     );
-    let approval = require_approval(&f.turn).unwrap();
     assert!(approval.check_target(&command).await.is_err()); // All is ambiguous.
     command.environments = ExecCommandHandler::default()
         .environments_for_input(&command)

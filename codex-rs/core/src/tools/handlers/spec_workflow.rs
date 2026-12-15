@@ -155,6 +155,26 @@ pub(crate) fn require_approval(turn: &TurnContext) -> Result<ApprovalCheck, Func
     ))
 }
 
+/// Only the Code Mode wrappers delegate all executor access back through
+/// dispatch. Bind their own check to the approved executor, without changing
+/// the step snapshot or the independent checks on each nested tool.
+pub(crate) fn code_mode_environments(
+    call: &ToolInvocation,
+) -> Result<ToolEnvironments, FunctionCallError> {
+    let snapshot = &call.step_context.environments;
+    if snapshot.environments.len() <= 1 || !enabled(&call.turn) {
+        return Ok(ToolEnvironments::All);
+    }
+    let project = call
+        .turn
+        .extension_data
+        .get::<Grant>()
+        .and_then(|grant| grant.0.upgrade())
+        .ok_or_else(|| error("Spec approval required before running Code Mode."))?;
+    let env = snapshot.resolve_env(Some(&project.environment))?;
+    Ok(ToolEnvironments::single_executor(env))
+}
+
 pub(crate) fn register(turn: &TurnContext, registry: &mut ToolRegistry) {
     if enabled(turn) {
         registry.add_with_exposure(SpecTool::Inspect, ToolExposure::DirectModelOnly);

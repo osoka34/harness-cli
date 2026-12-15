@@ -27,7 +27,7 @@ pub(super) struct Memory(pub(super) Mutex<Option<Task>>);
 pub(super) struct Project {
     root: PathUri,
     pub(super) specs_dir: PathUri,
-    environment: String,
+    pub(super) environment: String,
 }
 
 impl Project {
