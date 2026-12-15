@@ -183,7 +183,8 @@ pub(super) async fn resume(
         unreachable!()
     };
     approval.owner = Arc::new(());
-    for name in document_names(&args.feature) {
+    for file in spec_files(Some(&args.feature)) {
+        let name = file.path;
         let path = task
             .project
             .root
@@ -200,7 +201,7 @@ pub(super) async fn resume(
                     "Missing or invalid specs/{name}. Re-read and submit_spec."
                 ))
             })?;
-        if name.ends_with("/requirements.md") && text != approval.requirements {
+        if file.key == "requirements" && text != approval.requirements {
             return Err(error(
                 "Requirements changed. Show the difference and use submit_spec for a new approval.",
             ));
@@ -215,15 +216,72 @@ pub(super) async fn resume(
     ))
 }
 
-pub(super) fn document_names(feature: &str) -> [String; 6] {
-    [
-        "mission.md".into(),
-        "tech-stack.md".into(),
-        "roadmap.md".into(),
-        format!("{feature}/requirements.md"),
-        format!("{feature}/plan.md"),
-        format!("{feature}/validation.md"),
-    ]
+/// Keep the same path-to-input mapping for submission, lookup and continuation.
+/// Without a selected feature only the shared project documents are visible.
+pub(super) struct SpecFile {
+    pub(super) path: String,
+    pub(super) key: &'static str,
+    pub(super) body: fn(&Proposal) -> Option<&str>,
+    pub(super) empty_log: Option<&'static str>,
+}
+
+pub(super) fn spec_files(feature: Option<&str>) -> impl Iterator<Item = SpecFile> {
+    let shared = [
+        SpecFile {
+            path: "mission.md".into(),
+            key: "mission",
+            body: |p| p.mission.as_deref(),
+            empty_log: None,
+        },
+        SpecFile {
+            path: "tech-stack.md".into(),
+            key: "tech_stack",
+            body: |p| p.tech_stack.as_deref(),
+            empty_log: None,
+        },
+        SpecFile {
+            path: "roadmap.md".into(),
+            key: "roadmap",
+            body: |p| p.roadmap.as_deref(),
+            empty_log: None,
+        },
+        SpecFile {
+            path: "decisions.md".into(),
+            key: "project_decisions",
+            body: |p| p.project_decisions.as_deref(),
+            empty_log: Some("# Решения проекта\n"),
+        },
+    ];
+    shared
+        .into_iter()
+        .chain(feature.into_iter().flat_map(|folder| {
+            [
+                SpecFile {
+                    path: format!("{folder}/requirements.md"),
+                    key: "requirements",
+                    body: |p| p.requirements.as_deref(),
+                    empty_log: None,
+                },
+                SpecFile {
+                    path: format!("{folder}/plan.md"),
+                    key: "plan",
+                    body: |p| p.plan.as_deref(),
+                    empty_log: None,
+                },
+                SpecFile {
+                    path: format!("{folder}/validation.md"),
+                    key: "validation",
+                    body: |p| p.validation.as_deref(),
+                    empty_log: None,
+                },
+                SpecFile {
+                    path: format!("{folder}/decisions.md"),
+                    key: "feature_decisions",
+                    body: |p| p.feature_decisions.as_deref(),
+                    empty_log: Some("# Решения по задаче\n"),
+                },
+            ]
+        }))
 }
 
 #[derive(Deserialize)]
@@ -278,16 +336,19 @@ pub(super) async fn context(
         .or_else(|| (active.is_none() && folders.len() == 1).then(|| folders[0].as_str()));
     let mut documents = serde_json::Map::new();
     let mut truncated = Vec::new();
-    for name in document_names(selected.unwrap_or_default())
-        .into_iter()
-        .take(if selected.is_some() { 6 } else { 3 })
-    {
+    for file in spec_files(selected) {
+        let name = file.path;
         let path = base.join_descendant(&name).map_err(error)?;
         let text = read_doc(env, &path).await.map_err(error)?;
         let excerpt = text.map(|text| {
             let end = text.floor_char_boundary(6000);
             if end < text.len() {
                 truncated.push(name.clone());
+                // Logs are chronological. Prefer recent decisions and superseding entries.
+                if file.empty_log.is_some() {
+                    let start = text.ceil_char_boundary(text.len() - 6000);
+                    return text[start..].to_owned();
+                }
             }
             text[..end].to_owned()
         });

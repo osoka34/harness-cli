@@ -552,6 +552,9 @@ async fn debug_prompt_input_has_spec_workflow_without_automatic_attribution() ->
     for marker in [
         "specs/tech-stack.md",
         "specs/roadmap.md",
+        "specs/decisions.md",
+        "project_decisions",
+        "feature_decisions",
         "requirements.md",
         "plan.md",
         "validation.md",

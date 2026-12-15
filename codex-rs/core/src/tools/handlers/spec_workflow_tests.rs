@@ -186,7 +186,7 @@ async fn blocks_dispatch_but_permits_inspection() {
 }
 
 #[tokio::test]
-async fn approval_saves_six_documents_and_new_turn_needs_new_approval() {
+async fn approval_saves_eight_documents_and_fresh_chat_starts_locked() {
     let f = Fixture::new().await;
     let specs = f.dir.path().join("specs");
     f.dialog(SpecTool::Begin, json!({}), &["Составим вместе"], || {})
@@ -209,6 +209,8 @@ async fn approval_saves_six_documents_and_new_turn_needs_new_approval() {
         "mission.md",
         "tech-stack.md",
         "roadmap.md",
+        "decisions.md",
+        "2026-12-15-readme/decisions.md",
         "2026-12-15-readme/requirements.md",
         "2026-12-15-readme/plan.md",
         "2026-12-15-readme/validation.md",
@@ -440,7 +442,7 @@ async fn new_work_cannot_reuse_previous_approval() {
 
 #[tokio::test]
 async fn edited_requirements_and_missing_documents_invalidate_the_approval() {
-    for name in ["requirements.md", "validation.md"] {
+    for name in ["requirements.md", "validation.md", "decisions.md"] {
         let mut f = Fixture::new().await;
         let args = f.approve().await;
         f.next_turn();
@@ -545,4 +547,130 @@ async fn reapproval_of_the_same_folder_rejects_stale_task_ids() {
     assert!(require_approval(&f.turn).is_err());
     f.run(SpecTool::Continue, new).await.unwrap();
     require_approval(&f.turn).unwrap();
+}
+
+#[tokio::test]
+async fn keeps_project_and_feature_reasons_separate_across_turns() {
+    let mut f = Fixture::new().await;
+    let mut proposal = draft();
+    proposal["project_decisions"] = json!("# Project\nD001 — Existing infrastructure");
+    proposal["feature_decisions"] = json!("# Feature\nD001 — Match the orders filter");
+    f.dialog(SpecTool::Submit, proposal.clone(), &[APPROVE], || {})
+        .await
+        .unwrap();
+    let specs = f.dir.path().join("specs");
+    assert_eq!(
+        fs::read_to_string(specs.join("decisions.md")).unwrap(),
+        proposal["project_decisions"]
+    );
+    let local = specs.join("2026-12-15-readme/decisions.md");
+    assert_eq!(
+        fs::read_to_string(&local).unwrap(),
+        proposal["feature_decisions"]
+    );
+    f.next_turn();
+    let ctx = f.lookup().await;
+    assert_eq!(
+        ctx["documents"]["decisions.md"],
+        proposal["project_decisions"]
+    );
+    assert_eq!(
+        ctx["documents"]["2026-12-15-readme/decisions.md"],
+        proposal["feature_decisions"]
+    );
+    assert!(require_approval(&f.turn).is_err());
+    let history = format!(
+        "{}\nD002 — Additional rationale",
+        fs::read_to_string(&local).unwrap()
+    );
+    fs::write(&local, &history).unwrap();
+    f.run(
+        SpecTool::Continue,
+        json!({"task_id":ctx["active_task"]["task_id"],"feature":proposal["feature"]}),
+    )
+    .await
+    .unwrap();
+    require_approval(&f.turn).unwrap();
+    assert_eq!(fs::read_to_string(local).unwrap(), history);
+}
+
+#[tokio::test]
+async fn legacy_spec_adds_only_missing_logs_after_approval() {
+    let mut f = Fixture::new().await;
+    let specs = f.dir.path().join("specs");
+    let folder = specs.join("2026-12-15-readme");
+    fs::create_dir_all(&folder).unwrap();
+    for file in [
+        "mission.md",
+        "tech-stack.md",
+        "roadmap.md",
+        "2026-12-15-readme/requirements.md",
+        "2026-12-15-readme/plan.md",
+        "2026-12-15-readme/validation.md",
+    ] {
+        fs::write(specs.join(file), file).unwrap();
+    }
+    let ctx = f.lookup().await;
+    assert!(ctx["documents"]["decisions.md"].is_null());
+    let saved = json!({"feature":"2026-12-15-readme","summary":"Resume legacy work"});
+    f.dialog(SpecTool::Submit, saved.clone(), &[CANCEL], || {})
+        .await
+        .unwrap_err();
+    assert!(!specs.join("decisions.md").exists());
+    assert!(!folder.join("decisions.md").exists());
+    f.next_turn();
+    f.dialog(SpecTool::Submit, saved, &[APPROVE], || {})
+        .await
+        .unwrap();
+    for path in [specs.join("decisions.md"), folder.join("decisions.md")] {
+        assert_eq!(fs::read_to_string(path).unwrap().lines().count(), 1);
+    }
+    assert_eq!(
+        fs::read_to_string(folder.join("requirements.md")).unwrap(),
+        "2026-12-15-readme/requirements.md"
+    );
+    assert_eq!(
+        fs::read_to_string(specs.join("roadmap.md")).unwrap(),
+        "roadmap.md"
+    );
+}
+
+#[tokio::test]
+async fn project_context_shows_recent_decisions_without_selecting_a_feature() {
+    let f = Fixture::new().await;
+    let specs = f.dir.path().join("specs");
+    fs::create_dir(&specs).unwrap();
+    let log = format!("{}\nD002 supersedes D001", "案".repeat(2200));
+    fs::write(specs.join("decisions.md"), &log).unwrap();
+    let ctx = f.lookup().await;
+    assert_eq!(ctx["documents"].as_object().unwrap().len(), 4);
+    assert!(
+        ctx["documents"]["decisions.md"]
+            .as_str()
+            .unwrap()
+            .ends_with("D002 supersedes D001")
+    );
+    assert_eq!(ctx["truncated"], json!(["decisions.md"]));
+    assert!(ctx["selected_feature"].is_null());
+    assert!(require_approval(&f.turn).is_err());
+}
+
+#[tokio::test]
+async fn approval_never_replaces_existing_decision_history() {
+    let f = Fixture::new().await;
+    let specs = f.dir.path().join("specs");
+    fs::create_dir(&specs).unwrap();
+    let log = specs.join("decisions.md");
+    fs::write(&log, "Manual").unwrap();
+    let mut proposal = draft();
+    proposal["project_decisions"] = json!("Replacement");
+    assert!(f.run(SpecTool::Submit, proposal).await.is_err());
+    f.dialog(SpecTool::Submit, draft(), &[APPROVE], || {
+        fs::write(&log, "Manual update").unwrap();
+    })
+    .await
+    .unwrap_err();
+    assert_eq!(fs::read_to_string(log).unwrap(), "Manual update");
+    assert!(!specs.join("mission.md").exists());
+    assert!(require_approval(&f.turn).is_err());
 }

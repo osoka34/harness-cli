@@ -129,7 +129,7 @@ impl ToolExecutor<ToolInvocation> for SpecTool {
                 &["path"],
             ),
             Self::Context => (
-                "Read the live task, saved spec folders, roadmap and document excerpts. Use before continuing work or when restoring a chat. Never grants permission.",
+                "Read the live task, saved spec folders, roadmap and document excerpts, including both decision logs (newest entries first in priority). Use before continuing work or when restoring a chat. Never grants permission.",
                 &[(
                     "feature",
                     "Optional YYYY-MM-DD-kebab-case folder to read. Defaults to the active or only feature.",
@@ -168,6 +168,14 @@ impl ToolExecutor<ToolInvocation> for SpecTool {
                     ("mission", "mission.md"),
                     ("tech_stack", "tech-stack.md"),
                     ("roadmap", "roadmap.md"),
+                    (
+                        "project_decisions",
+                        "New specs/decisions.md with reasons for project-wide decisions. Omit for an existing log or no decisions.",
+                    ),
+                    (
+                        "feature_decisions",
+                        "New feature decisions.md with reasons specific to this task. Omit for an existing log or no decisions.",
+                    ),
                     ("requirements", "requirements.md"),
                     ("plan", "plan.md"),
                     ("validation", "validation.md"),
@@ -294,7 +302,7 @@ impl SpecTool {
                     &[
                         (
                             "Составим вместе",
-                            "Агент изучит проект и задаст по одному вопросу.",
+                            "Агент изучит проект и предложит варианты по открытым пунктам.",
                         ),
                         ("Есть спека", "Укажи путь или вставь текст."),
                         ("Напишу сам", "Агент подождёт твоего черновика."),
@@ -392,6 +400,8 @@ struct Proposal {
     mission: Option<String>,
     tech_stack: Option<String>,
     roadmap: Option<String>,
+    project_decisions: Option<String>,
+    feature_decisions: Option<String>,
     requirements: Option<String>,
     plan: Option<String>,
     validation: Option<String>,
@@ -465,17 +475,9 @@ async fn submit(
     proposal: Proposal,
     task: &mut Task,
 ) -> Result<String, FunctionCallError> {
-    let Proposal {
-        feature,
-        summary,
-        mission,
-        tech_stack,
-        roadmap,
-        requirements,
-        plan,
-        validation,
-    } = proposal;
-    if !valid_feature(&feature)
+    let feature = &proposal.feature;
+    let summary = &proposal.summary;
+    if !valid_feature(feature)
         || summary.trim().is_empty()
         || summary.chars().count() > 600
         || summary.chars().any(|c| c.is_control() && c != '\n')
@@ -490,32 +492,37 @@ async fn submit(
     let mut docs = Vec::new();
     let mut missing = Vec::new();
     let mut approved_requirements = None;
-    for (name, body) in memory::document_names(&feature).into_iter().zip([
-        mission,
-        tech_stack,
-        roadmap,
-        requirements,
-        plan,
-        validation,
-    ]) {
+    for file in memory::spec_files(Some(feature)) {
+        let name = file.path;
+        let body = (file.body)(&proposal);
         let path = root
             .join_descendant(&format!("specs/{name}"))
             .map_err(error)?;
         let original = read_doc(env, &path).await.map_err(error)?;
-        if original.is_some() && body.is_some() && original != body {
+        if original.is_some() && body.is_some() && original.as_deref() != body {
             return Err(error(format!(
                 "Preserve existing specs/{name}. Read it and omit its field. Synchronize changes after approval."
             )));
         }
-        let content = body
-            .or_else(|| original.clone())
-            .ok_or_else(|| error(format!("Supply Markdown for missing specs/{name}")))?;
+        // Old six-file specs can be approved without inventing historical reasons.
+        // Only missing decision logs get a heading, shown among the files to create.
+        let content = original
+            .as_deref()
+            .or(body)
+            .or(file.empty_log)
+            .ok_or_else(|| {
+                error(format!(
+                    "Supply {} Markdown for missing specs/{name}",
+                    file.key
+                ))
+            })?
+            .to_owned();
         if content.trim().is_empty() || content.len() > MAX_DOC_BYTES || content.contains('\0') {
             return Err(error(format!(
                 "Invalid or oversized Markdown for specs/{name}"
             )));
         }
-        if name.ends_with("/requirements.md") {
+        if file.key == "requirements" {
             approved_requirements = Some(content.clone());
         }
         if original.is_none() {
@@ -608,11 +615,11 @@ async fn submit(
     task.approve(
         &call.turn,
         feature.clone(),
-        summary,
+        summary.clone(),
         approved_requirements.expect("document set includes requirements"),
     );
     Ok(format!(
-        "Approved and verified specs/{feature}/. Task ID {}. Synchronize existing documents and roadmap before implementation.",
+        "Approved and verified specs/{feature}/. Task ID {}. Update existing documents, decision logs and roadmap before implementation.",
         task.id
     ))
 }

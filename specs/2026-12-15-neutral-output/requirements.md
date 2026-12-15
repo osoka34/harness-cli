@@ -1,6 +1,6 @@
 # Требования к ответам, коммитам и PR
 
-[Дорожная карта](../roadmap.md) · [План](plan.md) · [Приёмка](validation.md)
+[Дорожная карта](../roadmap.md) · [План](plan.md) · [Приёмка](validation.md) · [Решения](decisions.md)
 
 ## Контекст
 
