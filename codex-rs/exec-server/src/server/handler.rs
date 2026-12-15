@@ -60,6 +60,7 @@ use crate::protocol::FsWalkParams;
 use crate::protocol::FsWalkResponse;
 use crate::protocol::FsWriteBlockParams;
 use crate::protocol::FsWriteBlockResponse;
+use crate::protocol::FsWriteFileCheckedParams;
 use crate::protocol::FsWriteFileParams;
 use crate::protocol::FsWriteFileResponse;
 use crate::protocol::HTTP_REQUEST_METHOD;
@@ -418,6 +419,14 @@ impl ExecServerHandler {
     ) -> Result<FsCloseResponse, JSONRPCErrorError> {
         self.require_initialized_for("filesystem")?;
         self.file_system.close(params).await
+    }
+
+    pub(crate) async fn fs_write_file_checked(
+        &self,
+        params: FsWriteFileCheckedParams,
+    ) -> Result<FsWriteFileResponse, JSONRPCErrorError> {
+        self.require_initialized_for("filesystem")?;
+        self.file_system.write_file_checked(params).await
     }
 
     pub(crate) async fn fs_write_file(

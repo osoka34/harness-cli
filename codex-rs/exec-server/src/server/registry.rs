@@ -30,6 +30,7 @@ use crate::protocol::FS_READ_FILE_METHOD;
 use crate::protocol::FS_REMOVE_METHOD;
 use crate::protocol::FS_WALK_METHOD;
 use crate::protocol::FS_WRITE_BLOCK_METHOD;
+use crate::protocol::FS_WRITE_FILE_CHECKED_METHOD;
 use crate::protocol::FS_WRITE_FILE_METHOD;
 use crate::protocol::FsCloseParams;
 use crate::protocol::FsGetMetadataBatchParams;
@@ -55,6 +56,7 @@ use crate::protocol::WireFsReadDirectoryParams;
 use crate::protocol::WireFsReadFileParams;
 use crate::protocol::WireFsRemoveParams;
 use crate::protocol::WireFsWalkParams;
+use crate::protocol::WireFsWriteFileCheckedParams;
 use crate::protocol::WireFsWriteFileParams;
 use crate::protocol::WriteParams;
 use crate::rpc::RpcRouter;
@@ -180,6 +182,13 @@ pub(crate) fn build_router() -> RpcRouter<ExecServerHandler> {
         FS_CLOSE_METHOD,
         |handler: Arc<ExecServerHandler>, params: FsCloseParams| async move {
             handler.fs_close(params).await
+        },
+    );
+    router.request(
+        FS_WRITE_FILE_CHECKED_METHOD,
+        |handler: Arc<ExecServerHandler>, params: WireFsWriteFileCheckedParams| async move {
+            let params = params.try_into_request(resolve_filesystem_sandbox)?;
+            handler.fs_write_file_checked(params).await
         },
     );
     router.request(

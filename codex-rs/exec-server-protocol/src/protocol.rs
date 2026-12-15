@@ -39,6 +39,7 @@ pub const FS_OPEN_METHOD: &str = "fs/open";
 pub const FS_READ_BLOCK_METHOD: &str = "fs/readBlock";
 pub const FS_WRITE_BLOCK_METHOD: &str = "fs/writeBlock";
 pub const FS_CLOSE_METHOD: &str = "fs/close";
+pub const FS_WRITE_FILE_CHECKED_METHOD: &str = "fs/writeFileChecked";
 pub const FS_WRITE_FILE_METHOD: &str = "fs/writeFile";
 pub const FS_CREATE_DIRECTORY_METHOD: &str = "fs/createDirectory";
 pub const FS_GET_METADATA_METHOD: &str = "fs/getMetadata";
@@ -772,6 +773,25 @@ pub struct WireFsWriteFileParams {
     sandbox: Option<WireFileSystemSandboxContext>,
 }
 
+/// A separate RPC keeps legacy executors from silently ignoring the write condition.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FsWriteFileCheckedParams {
+    pub path: PathUri,
+    pub data_base64: ByteChunk,
+    pub expected_base64: Option<ByteChunk>,
+    pub sandbox: Option<FileSystemSandboxContext>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WireFsWriteFileCheckedParams {
+    path: PathUri,
+    data_base64: ByteChunk,
+    expected_base64: Option<ByteChunk>,
+    sandbox: Option<WireFileSystemSandboxContext>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FsWriteFileResponse {}
@@ -1048,6 +1068,7 @@ macro_rules! impl_wire_filesystem_request {
 impl_wire_filesystem_request! {
     WireFsReadFileParams => FsReadFileParams { path, follow_symlinks },
     WireFsOpenParams => FsOpenParams { handle_id, path, mode },
+    WireFsWriteFileCheckedParams => FsWriteFileCheckedParams { path, data_base64, expected_base64 },
     WireFsWriteFileParams => FsWriteFileParams { path, data_base64, follow_symlinks },
     WireFsCreateDirectoryParams => FsCreateDirectoryParams { path, recursive, follow_symlinks },
     WireFsGetMetadataParams => FsGetMetadataParams { path, follow_symlinks },

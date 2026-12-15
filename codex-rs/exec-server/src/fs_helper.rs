@@ -51,6 +51,7 @@ use crate::protocol::FsRemoveParams;
 use crate::protocol::FsRemoveResponse;
 use crate::protocol::FsWalkParams;
 use crate::protocol::FsWalkResponse;
+use crate::protocol::FsWriteFileCheckedParams;
 use crate::protocol::FsWriteFileParams;
 use crate::protocol::FsWriteFileResponse;
 use crate::rpc::internal_error;
@@ -73,6 +74,8 @@ pub(crate) enum FsHelperRequest {
     Open(FsHelperOpenParams),
     #[serde(rename = "fs/readFile")]
     ReadFile(FsReadFileParams),
+    #[serde(rename = "fs/writeFileChecked")]
+    WriteFileChecked(FsWriteFileCheckedParams),
     #[serde(rename = "fs/writeFile")]
     WriteFile(FsWriteFileParams),
     #[serde(rename = "fs/createDirectory")]
@@ -345,6 +348,18 @@ pub(crate) async fn run_direct_request(
             Ok(FsHelperPayload::ReadFile(FsReadFileResponse {
                 data_base64: STANDARD.encode(data),
             }))
+        }
+        FsHelperRequest::WriteFileChecked(params) => {
+            file_system
+                .write_file_checked(
+                    &params.path,
+                    params.data_base64.into_inner(),
+                    params.expected_base64.map(|bytes| bytes.into_inner()),
+                    /*sandbox*/ None,
+                )
+                .await
+                .map_err(map_fs_error)?;
+            Ok(FsHelperPayload::WriteFile(FsWriteFileResponse {}))
         }
         FsHelperRequest::WriteFile(params) => {
             let bytes = STANDARD.decode(params.data_base64).map_err(|err| {

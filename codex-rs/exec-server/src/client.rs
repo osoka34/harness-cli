@@ -88,6 +88,7 @@ use crate::protocol::FS_READ_FILE_METHOD;
 use crate::protocol::FS_REMOVE_METHOD;
 use crate::protocol::FS_WALK_METHOD;
 use crate::protocol::FS_WRITE_BLOCK_METHOD;
+use crate::protocol::FS_WRITE_FILE_CHECKED_METHOD;
 use crate::protocol::FS_WRITE_FILE_METHOD;
 use crate::protocol::FsCanonicalizeParams;
 use crate::protocol::FsCanonicalizeResponse;
@@ -116,6 +117,7 @@ use crate::protocol::FsWalkParams;
 use crate::protocol::FsWalkResponse;
 use crate::protocol::FsWriteBlockParams;
 use crate::protocol::FsWriteBlockResponse;
+use crate::protocol::FsWriteFileCheckedParams;
 use crate::protocol::FsWriteFileParams;
 use crate::protocol::FsWriteFileResponse;
 use crate::protocol::HTTP_REQUEST_BODY_DELTA_METHOD;
@@ -143,6 +145,7 @@ use crate::protocol::WireFsReadDirectoryParams;
 use crate::protocol::WireFsReadFileParams;
 use crate::protocol::WireFsRemoveParams;
 use crate::protocol::WireFsWalkParams;
+use crate::protocol::WireFsWriteFileCheckedParams;
 use crate::protocol::WireFsWriteFileParams;
 use crate::protocol::WriteParams;
 use crate::protocol::WriteResponse;
@@ -1117,6 +1120,17 @@ impl ExecServerClient {
     ) -> Result<FsCloseResponse, ExecServerError> {
         self.call_for_cleanup(FS_CLOSE_METHOD, &params, RpcCallTimeout::None)
             .await
+    }
+
+    pub(crate) async fn fs_write_file_checked(
+        &self,
+        params: FsWriteFileCheckedParams,
+    ) -> Result<FsWriteFileResponse, ExecServerError> {
+        self.call(
+            FS_WRITE_FILE_CHECKED_METHOD,
+            &WireFsWriteFileCheckedParams::from(params),
+        )
+        .await
     }
 
     pub async fn fs_write_file(

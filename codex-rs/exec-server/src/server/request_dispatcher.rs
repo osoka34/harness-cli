@@ -34,6 +34,7 @@ use crate::protocol::FS_CREATE_DIRECTORY_METHOD;
 use crate::protocol::FS_OPEN_METHOD;
 use crate::protocol::FS_REMOVE_METHOD;
 use crate::protocol::FS_WRITE_BLOCK_METHOD;
+use crate::protocol::FS_WRITE_FILE_CHECKED_METHOD;
 use crate::protocol::FS_WRITE_FILE_METHOD;
 use crate::protocol::FsOpenMode;
 use crate::protocol::INITIALIZE_METHOD;
@@ -264,7 +265,8 @@ impl RequestDispatcher {
                     .and_then(|mode| FsOpenMode::deserialize(mode).ok())
                     == Some(FsOpenMode::Replace)
             }
-            FS_WRITE_FILE_METHOD
+            FS_WRITE_FILE_CHECKED_METHOD
+            | FS_WRITE_FILE_METHOD
             | FS_WRITE_BLOCK_METHOD
             | FS_CREATE_DIRECTORY_METHOD
             | FS_REMOVE_METHOD

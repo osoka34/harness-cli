@@ -700,6 +700,21 @@ pub trait ExecutorFileSystem: Send + Sync {
         })
     }
 
+    /// Never follow symlinks. Atomically create a new file for `None`, or compare
+    /// the current bytes on the opened file before updating it for `Some`.
+    /// A mismatch leaves the destination unchanged. This is not a transaction
+    /// against unrelated processes writing to an already open file.
+    fn write_file_checked<'a>(
+        &'a self,
+        path: &'a PathUri,
+        contents: Vec<u8>,
+        expected: Option<Vec<u8>>,
+        sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> ExecutorFileSystemFuture<'a, ()> {
+        let _ = (path, contents, expected, sandbox);
+        Box::pin(async { Err(io::ErrorKind::Unsupported.into()) })
+    }
+
     fn write_file<'a>(
         &'a self,
         path: &'a PathUri,

@@ -45,6 +45,7 @@ use crate::protocol::FsWalkParams;
 use crate::protocol::FsWalkResponse;
 use crate::protocol::FsWriteBlockParams;
 use crate::protocol::FsWriteBlockResponse;
+use crate::protocol::FsWriteFileCheckedParams;
 use crate::protocol::FsWriteFileParams;
 use crate::protocol::FsWriteFileResponse;
 use crate::rpc::internal_error;
@@ -201,6 +202,22 @@ impl FileSystemHandler {
         Ok(FsReadFileResponse {
             data_base64: STANDARD.encode(bytes),
         })
+    }
+
+    pub(crate) async fn write_file_checked(
+        &self,
+        params: FsWriteFileCheckedParams,
+    ) -> Result<FsWriteFileResponse, JSONRPCErrorError> {
+        self.file_system
+            .write_file_checked(
+                &params.path,
+                params.data_base64.into_inner(),
+                params.expected_base64.map(|bytes| bytes.into_inner()),
+                params.sandbox.as_ref(),
+            )
+            .await
+            .map_err(map_fs_error)?;
+        Ok(FsWriteFileResponse {})
     }
 
     pub(crate) async fn write_file(

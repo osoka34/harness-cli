@@ -26,7 +26,6 @@ use crate::tools::registry::ToolRegistry;
 use codex_exec_server::CreateDirectoryOptions;
 use codex_exec_server::GetMetadataOptions;
 use codex_exec_server::ReadFileOptions;
-use codex_exec_server::WriteFileOptions;
 use codex_protocol::config_types::ModeKind;
 use codex_protocol::protocol::SessionSource;
 use codex_protocol::request_user_input::RequestUserInputArgs;
@@ -691,12 +690,10 @@ async fn submit(
                     "Cancelled or destination changed. Check specs/ before retrying.",
                 ));
             }
-            fs.write_file(
+            fs.write_file_checked(
                 &doc.path,
                 doc.content.as_bytes().to_vec(),
-                WriteFileOptions {
-                    follow_symlinks: false,
-                },
+                /*expected*/ None,
                 Some(&sandbox),
             )
             .await

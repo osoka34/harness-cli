@@ -40,6 +40,7 @@ use crate::protocol::FsReadDirectoryParams;
 use crate::protocol::FsReadFileParams;
 use crate::protocol::FsRemoveParams;
 use crate::protocol::FsWalkParams;
+use crate::protocol::FsWriteFileCheckedParams;
 use crate::protocol::FsWriteFileParams;
 
 #[derive(Clone)]
@@ -377,6 +378,32 @@ impl ExecutorFileSystem for SandboxedFileSystem {
                 file,
                 FILE_READ_CHUNK_SIZE,
             )))
+        })
+    }
+
+    fn write_file_checked<'a>(
+        &'a self,
+        path: &'a PathUri,
+        contents: Vec<u8>,
+        expected: Option<Vec<u8>>,
+        sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> ExecutorFileSystemFuture<'a, ()> {
+        Box::pin(async move {
+            let sandbox = require_platform_sandbox(sandbox)?;
+            validate_native_path(path)?;
+            self.run_sandboxed(
+                sandbox,
+                FsHelperRequest::WriteFileChecked(FsWriteFileCheckedParams {
+                    path: path.clone(),
+                    data_base64: contents.into(),
+                    expected_base64: expected.map(Into::into),
+                    sandbox: None,
+                }),
+            )
+            .await?
+            .expect_write_file()
+            .map_err(map_sandbox_error)?;
+            Ok(())
         })
     }
 

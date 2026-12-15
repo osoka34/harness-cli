@@ -231,6 +231,27 @@ pub(super) fn open_file_sync(path: &Path) -> io::Result<std::fs::File> {
     Ok(file)
 }
 
+pub(super) fn open_checked(path: &Path, create: bool) -> io::Result<std::fs::File> {
+    let (parent, leaf) = parent(path)?;
+    let access = if create {
+        OFlags::CREATE | OFlags::EXCL | OFlags::WRONLY
+    } else {
+        OFlags::RDWR
+    };
+    let file = std::fs::File::from(openat(
+        &parent,
+        leaf,
+        access | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK,
+        Mode::from_raw_mode(0o666),
+    )?);
+    if !file.metadata()?.is_file() {
+        return Err(super::invalid_output("path is not a regular file"));
+    }
+    // Serialize checked writers without waiting on other processes.
+    file.try_lock()?;
+    Ok(file)
+}
+
 pub(super) async fn write_file(path: PathBuf, contents: Vec<u8>) -> io::Result<()> {
     tokio::task::spawn_blocking(move || {
         let (directory, leaf) = parent(&path)?;

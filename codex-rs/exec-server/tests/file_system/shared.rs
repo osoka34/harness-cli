@@ -267,6 +267,75 @@ async fn file_system_write_file_writes_bytes(
     Ok(())
 }
 
+#[test_case(FileSystemImplementation::Local, false ; "local")]
+#[test_case(FileSystemImplementation::Remote, false ; "remote")]
+#[cfg_attr(any(target_os = "linux", windows), test_case(FileSystemImplementation::Local, true ; "local_sandboxed"))]
+#[cfg_attr(any(target_os = "linux", windows), test_case(FileSystemImplementation::Remote, true ; "remote_sandboxed"))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn checked_write_preserves_conflicting_documents(
+    implementation: FileSystemImplementation,
+    sandboxed: bool,
+) -> Result<()> {
+    let context = create_file_system_context(implementation).await?;
+    let fs = context.file_system;
+    let tmp = TempDir::new()?;
+    let root = tmp.path().canonicalize()?;
+    let path = root.join("requirements.md");
+    let uri = PathUri::from_host_native_path(&path)?;
+    let sandbox = sandboxed.then(|| workspace_write_sandbox(root.clone()));
+    let write = |expected: Option<&[u8]>, contents: &[u8]| {
+        fs.write_file_checked(
+            &uri,
+            contents.to_vec(),
+            expected.map(<[u8]>::to_vec),
+            sandbox.as_ref(),
+        )
+    };
+
+    let result = write(None, b"original").await;
+    #[cfg(windows)]
+    if is_unsupported_restricted_token_host(&result) {
+        return Ok(());
+    }
+    result?;
+    assert!(write(None, b"replacement").await.is_err());
+    assert!(write(Some(b"orig"), b"replacement").await.is_err());
+    assert_eq!(std::fs::read(&path)?, b"original");
+    write(Some(b"original"), b"new").await?;
+    assert_eq!(std::fs::read(&path)?, b"new");
+
+    let alias = root.join("alias");
+    std::fs::hard_link(&path, &alias)?;
+    assert!(write(Some(b"new"), b"changed").await.is_err());
+    assert_eq!(std::fs::read(&alias)?, b"new");
+    std::fs::remove_file(&path)?;
+    assert!(write(Some(b"new"), b"changed").await.is_err());
+    assert!(!path.exists());
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&alias, &path)?;
+        assert!(write(None, b"changed").await.is_err());
+        assert!(write(Some(b"new"), b"changed").await.is_err());
+        assert_eq!(std::fs::read(&alias)?, b"new");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn checked_write_only_one_creator_wins() -> Result<()> {
+    let tmp = TempDir::new()?;
+    let path = tmp.path().canonicalize()?.join("decisions.md");
+    let uri = PathUri::from_host_native_path(&path)?;
+    let fs = LocalFileSystem::unsandboxed();
+    let (a, b) = tokio::join!(
+        fs.write_file_checked(&uri, b"a".to_vec(), None, None),
+        fs.write_file_checked(&uri, b"b".to_vec(), None, None),
+    );
+    assert_ne!(a.is_ok(), b.is_ok());
+    assert_eq!(std::fs::read(&path)?, if a.is_ok() { b"a" } else { b"b" });
+    Ok(())
+}
+
 #[test]
 fn path_uri_join_and_parent_preserve_lexical_paths() -> Result<()> {
     let tmp = TempDir::new()?;

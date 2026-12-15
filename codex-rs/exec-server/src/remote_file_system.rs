@@ -53,6 +53,7 @@ use crate::protocol::FsReadFileParams;
 use crate::protocol::FsRemoveParams;
 use crate::protocol::FsWalkParams;
 use crate::protocol::FsWriteBlockParams;
+use crate::protocol::FsWriteFileCheckedParams;
 use crate::protocol::FsWriteFileParams;
 
 const INVALID_REQUEST_ERROR_CODE: i64 = -32600;
@@ -443,6 +444,29 @@ impl ExecutorFileSystem for RemoteFileSystem {
         sandbox: Option<&'a FileSystemSandboxContext>,
     ) -> ExecutorFileSystemFuture<'a, FileSystemReadStream> {
         Box::pin(RemoteFileSystem::read_file_stream(self, path, sandbox))
+    }
+
+    fn write_file_checked<'a>(
+        &'a self,
+        path: &'a PathUri,
+        contents: Vec<u8>,
+        expected: Option<Vec<u8>>,
+        sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> ExecutorFileSystemFuture<'a, ()> {
+        Box::pin(async move {
+            let client = self.client.get().await.map_err(map_remote_error)?;
+            let result = client
+                .fs_write_file_checked(FsWriteFileCheckedParams {
+                    path: path.clone(),
+                    data_base64: contents.into(),
+                    expected_base64: expected.map(Into::into),
+                    sandbox: sandbox.cloned(),
+                })
+                .await;
+            self.lock_metadata_requests().clear();
+            result.map_err(map_remote_error)?;
+            Ok(())
+        })
     }
 
     fn write_file<'a>(

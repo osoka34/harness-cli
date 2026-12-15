@@ -310,6 +310,20 @@ impl ExecutorFileSystem for LocalFileSystem {
         Box::pin(LocalFileSystem::read_file_stream(self, path, sandbox))
     }
 
+    fn write_file_checked<'a>(
+        &'a self,
+        path: &'a PathUri,
+        contents: Vec<u8>,
+        expected: Option<Vec<u8>>,
+        sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> ExecutorFileSystemFuture<'a, ()> {
+        Box::pin(async move {
+            let (fs, sandbox) = self.file_system_for_writes(sandbox)?;
+            fs.write_file_checked(path, contents, expected, sandbox)
+                .await
+        })
+    }
+
     fn write_file<'a>(
         &'a self,
         path: &'a PathUri,
@@ -849,6 +863,20 @@ impl ExecutorFileSystem for DirectFileSystem {
         sandbox: Option<&'a FileSystemSandboxContext>,
     ) -> ExecutorFileSystemFuture<'a, FileSystemReadStream> {
         Box::pin(DirectFileSystem::read_file_stream(self, path, sandbox))
+    }
+
+    fn write_file_checked<'a>(
+        &'a self,
+        path: &'a PathUri,
+        contents: Vec<u8>,
+        expected: Option<Vec<u8>>,
+        sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> ExecutorFileSystemFuture<'a, ()> {
+        Box::pin(async move {
+            reject_sandbox_context(sandbox)?;
+            let path = path.to_abs_path()?;
+            no_follow::write_file_checked(path.as_path(), contents, expected).await
+        })
     }
 
     fn write_file<'a>(

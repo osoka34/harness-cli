@@ -93,6 +93,38 @@ pub(crate) fn open_file(path: &Path) -> io::Result<std::fs::File> {
     imp::open_file_sync(path)
 }
 
+pub(crate) async fn write_file_checked(
+    path: &Path,
+    contents: Vec<u8>,
+    expected: Option<Vec<u8>>,
+) -> io::Result<()> {
+    use std::io::Read;
+    use std::io::Seek;
+    use std::io::Write;
+
+    let path = path.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let mut file = imp::open_checked(&path, expected.is_none())?;
+        if let Some(expected) = expected {
+            let mut actual = Vec::new();
+            (&mut file)
+                .take(expected.len() as u64 + 1)
+                .read_to_end(&mut actual)?;
+            if actual != expected {
+                return Err(invalid_output("file changed before writing"));
+            }
+            file.rewind()?;
+        }
+        imp::verify_output_path(&file, &path)?;
+        imp::reject_multiple_links(&file)?;
+        file.write_all(&contents)?;
+        file.set_len(contents.len() as u64)?;
+        imp::verify_output_path(&file, &path)
+    })
+    .await
+    .map_err(io::Error::other)?
+}
+
 pub(crate) async fn write_file(path: &Path, contents: Vec<u8>) -> io::Result<()> {
     imp::write_file(path.to_path_buf(), contents).await
 }

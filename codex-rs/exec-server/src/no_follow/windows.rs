@@ -424,6 +424,24 @@ pub(super) fn open_output(path: &Path) -> io::Result<std::fs::File> {
     Ok(file)
 }
 
+pub(super) fn open_checked(path: &Path, create: bool) -> io::Result<std::fs::File> {
+    let (access, disposition) = if create {
+        (FILE_READ_ATTRIBUTES | FILE_WRITE_DATA, FILE_CREATE)
+    } else {
+        (FILE_GENERIC_READ | FILE_WRITE_DATA, FILE_OPEN)
+    };
+    let handle = open_handle_with_sharing(
+        path,
+        access,
+        disposition,
+        FILE_NON_DIRECTORY_FILE,
+        FILE_SHARE_READ,
+    )?;
+    let file = std::fs::File::from(handle);
+    validate_regular_file(&file, path)?;
+    Ok(file)
+}
+
 pub(super) async fn write_file(path: PathBuf, contents: Vec<u8>) -> io::Result<()> {
     tokio::task::spawn_blocking(move || {
         let mut file = open_writable_regular_file(&path, SHARE_ALL)?;

@@ -478,6 +478,7 @@ callers must convert them to `file:` URIs before sending requests:
 - `fs/readFile`
 - `fs/open`, `fs/readBlock`, `fs/writeBlock`, and `fs/close` (file handles;
   reads also back `ExecutorFileSystem::read_file_stream`)
+- `fs/writeFileChecked`
 - `fs/writeFile`
 - `fs/createDirectory`
 - `fs/getMetadataBatch` (requires `fsMetadataBatch`, returns metadata or an error for each input path in the same order)
@@ -490,6 +491,12 @@ callers must convert them to `file:` URIs before sending requests:
 `fs/open.mode` is `read` (default) or `replace` (create or truncate for writing).
 Writable handles require `fileWriteStreaming`; `fs/writeBlock` writes a nonempty
 base64 `chunk` of up to 1 MiB at an explicit `offset`.
+
+`fs/writeFileChecked` writes `dataBase64` without following symlinks. Omit
+`expectedBase64` to create a file exclusively. Supply the previous bytes in
+`expectedBase64` to check a single-link regular file before replacing its contents.
+A mismatch fails without truncating the file. Clients must not fall back to
+`fs/writeFile` if an older executor rejects this method.
 
 `fs/writeFile` requires a regular file. On Unix, `fs/copy` checks for an
 existing FIFO destination before starting a file copy.
