@@ -415,8 +415,14 @@ impl SpecTool {
             }
             Self::Submit => {
                 // Invalidate any previous approval even if parsing or saving the replacement fails.
-                let previous = active.take();
+                if matches!(active.as_ref().map(|t| &t.state), Some(State::Approved(_))) {
+                    *active = None;
+                }
                 let proposal: Proposal = parse_arguments(arguments)?;
+                if !valid_feature(&proposal.feature) {
+                    return Err(error("Expected YYYY-MM-DD-kebab-case"));
+                }
+                let previous = active.take();
                 let mut task = Task::new(
                     project,
                     State::Revision {
@@ -434,8 +440,10 @@ impl SpecTool {
                     }
                 }
                 let result = submit(call, env, root, proposal, &mut task).await;
-                if result.is_ok()
-                    || matches!(&task.state, State::Revision {feedback,..} if !feedback.is_empty())
+                // Keep the unapproved proposal after a validation, conflict or I/O error.
+                // Cancellation is explicit abandonment, including a dismissed dialog.
+                if call.turn.extension_data.get::<Cancelled>().is_none()
+                    && !call.cancellation_token.is_cancelled()
                 {
                     *active = Some(task);
                 }
@@ -578,14 +586,11 @@ async fn submit(
 ) -> Result<String, FunctionCallError> {
     let feature = &proposal.feature;
     let summary = &proposal.summary;
-    if !valid_feature(feature)
-        || summary.trim().is_empty()
+    if summary.trim().is_empty()
         || summary.chars().count() > 600
         || summary.chars().any(|c| c.is_control() && c != '\n')
     {
-        return Err(error(
-            "Expected YYYY-MM-DD-kebab-case and a short, plain-text summary",
-        ));
+        return Err(error("Expected a short, plain-text summary"));
     }
     let folder = root
         .join_descendant(&format!("specs/{feature}"))

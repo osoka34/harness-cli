@@ -298,6 +298,22 @@ pub(super) async fn context(
     {
         return Err(error("Invalid feature folder"));
     }
+    match read_context(active, env, project, args).await {
+        // A failed destination (e.g. specs is a file) must not hide the live draft.
+        Err(err) if matches!(active.map(|t| &t.state), Some(State::Revision { .. })) => Ok(
+            json!({"active_task":active.map(Task::description), "documents_error":err.to_string()})
+                .to_string(),
+        ),
+        result => result,
+    }
+}
+
+async fn read_context(
+    active: Option<&Task>,
+    env: &TurnEnvironment,
+    project: &Project,
+    args: Lookup,
+) -> Result<String, FunctionCallError> {
     let base = project.root.join_descendant("specs").map_err(error)?;
     let fs = env.environment().get_filesystem();
     let sandbox = env.sandbox_context(None);

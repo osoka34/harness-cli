@@ -259,11 +259,18 @@ async fn stale_draft_does_not_replace_manual_edits() {
     );
     assert!(!specs.join("roadmap.md").exists());
     assert!(require_approval(&f.turn).is_err());
+    let ctx = f.lookup().await;
+    assert_eq!(ctx["active_task"]["stage"], "draft");
+    assert_eq!(ctx["active_task"]["draft"]["mission"], "# Mission");
     let mut retry = draft();
     retry.as_object_mut().unwrap().remove("mission");
     f.dialog(SpecTool::Submit, retry, &[APPROVE], || {})
         .await
         .unwrap();
+    assert_eq!(
+        f.lookup().await["active_task"]["task_id"],
+        ctx["active_task"]["task_id"]
+    );
     assert_eq!(
         fs::read_to_string(specs.join("mission.md")).unwrap(),
         "Manual"
@@ -321,6 +328,11 @@ async fn failed_save_never_unlocks_edits() {
     .unwrap_err();
     assert!(require_approval(&f.turn).is_err());
     assert_eq!(fs::read_to_string(specs).unwrap(), "occupied");
+    let ctx = f.lookup().await;
+    assert!(ctx["documents_error"].is_string());
+    assert_eq!(ctx["active_task"]["draft"]["plan"], "# Plan");
+    assert!(f.run(SpecTool::Submit, json!({})).await.is_err());
+    assert_eq!(f.lookup().await["active_task"], ctx["active_task"]);
 }
 
 impl Fixture {
