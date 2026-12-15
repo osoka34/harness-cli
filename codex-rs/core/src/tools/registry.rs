@@ -870,13 +870,17 @@ impl ToolRegistry {
             }
         };
         let tool = Arc::clone(&registered_tool.runtime);
-        if !tool.available_before_spec()
-            && let Err(err) =
-                crate::tools::handlers::spec_workflow::require_approval(&invocation.turn)
-        {
-            dispatch_trace.record_failed(&err);
-            return Err(err);
-        }
+        let approval = if tool.available_before_spec() {
+            Default::default()
+        } else {
+            match crate::tools::handlers::spec_workflow::require_approval(&invocation.turn) {
+                Ok(approval) => approval,
+                Err(err) => {
+                    dispatch_trace.record_failed(&err);
+                    return Err(err);
+                }
+            }
+        };
         let telemetry_tags = tool.telemetry_tags(&invocation);
         let mut tool_result_tags = Vec::with_capacity(2 + telemetry_tags.len() + 1);
         let mut extra_trace_fields = Vec::new();
@@ -944,6 +948,9 @@ impl ToolRegistry {
             Ok(environments) => environments,
             Err(err) => return Err(fail_before_execution(dispatch_trace, &invocation, err).await),
         };
+        if let Err(err) = approval.check_target(&invocation).await {
+            return Err(fail_before_execution(dispatch_trace, &invocation, err).await);
+        }
         match apply_pre_tool_use(
             tool.as_ref(),
             &mut invocation,
@@ -971,6 +978,12 @@ impl ToolRegistry {
                 return Err(fail_before_execution(dispatch_trace, &invocation, err).await);
             }
             Err(PreToolUseError::Cancelled(err)) => return Err(err),
+        }
+
+        if invocation.step_context.hook_rewrote_input
+            && let Err(err) = approval.check_target(&invocation).await
+        {
+            return Err(fail_before_execution(dispatch_trace, &invocation, err).await);
         }
 
         if let Some(assessment) = &invocation.step_context.serving_assessment {
@@ -1052,6 +1065,13 @@ impl ToolRegistry {
             )
             .await;
             return Ok(result);
+        }
+
+        // PreToolUse preserves the bound target. The original task can still
+        // have been revoked or replaced while this invocation was waiting.
+        if let Err(err) = approval.check_live() {
+            drop(invocation_guard);
+            return Err(fail_before_execution(dispatch_trace, &invocation, err).await);
         }
 
         let mut control_tool_analytics = tool

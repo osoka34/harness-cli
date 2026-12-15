@@ -674,3 +674,116 @@ async fn approval_never_replaces_existing_decision_history() {
     assert!(!specs.join("mission.md").exists());
     assert!(require_approval(&f.turn).is_err());
 }
+
+#[tokio::test]
+async fn explicit_environment_routes_spec_tools_and_limits_the_grant() {
+    let mut f = Fixture::new().await;
+    let environments = &mut Arc::get_mut(&mut f.turn)
+        .unwrap()
+        .initial_environments
+        .environments;
+    let original = environments[0].selection().environment_id.clone();
+    let mut other = environments[0].clone();
+    let TurnEnvironmentState::Ready(env) = &mut other else {
+        panic!("expected local environment")
+    };
+    env.selection.environment_id = "other".into();
+    environments.push(other);
+
+    let mut registry = ToolRegistry::default();
+    register(&f.turn, &mut registry);
+    registry.add(ExecCommandHandler::default());
+    for args in [json!({}), json!({"environment_id":"missing"})] {
+        assert!(
+            registry
+                .dispatch_any_with_state(f.call("spec_context", args), None)
+                .await
+                .is_err()
+        );
+    }
+    let mut proposal = draft();
+    proposal["environment_id"] = json!("other");
+    f.dialog(SpecTool::Submit, proposal, &[APPROVE], || {})
+        .await
+        .unwrap();
+    let output = registry
+        .dispatch_any_with_state(
+            f.call("spec_context", json!({"environment_id":"other"})),
+            None,
+        )
+        .await
+        .unwrap();
+    let context: Value = serde_json::from_str(&output.result.log_output()).unwrap();
+    let task = &context["active_task"];
+    assert_eq!(task["stage"], "approved");
+
+    // Identical roots on different executors must not share approval.
+    let rejected = registry
+        .dispatch_any_with_state(
+            f.call(
+                "exec_command",
+                json!({"cmd":"echo blocked","environment_id":original}),
+            ),
+            None,
+        )
+        .await;
+    assert!(
+        matches!(rejected, Err(FunctionCallError::RespondToModel(ref msg)) if msg.contains("does not cover"))
+    );
+    let mut command = f.call(
+        "exec_command",
+        json!({"cmd":"echo allowed","environment_id":"other"}),
+    );
+    let approval = require_approval(&f.turn).unwrap();
+    assert!(approval.check_target(&command).await.is_err()); // All is ambiguous.
+    command.environments = ExecCommandHandler::default()
+        .environments_for_input(&command)
+        .unwrap();
+    approval.check_target(&command).await.unwrap();
+    let mut context_call = f.call("spec_context", json!({"environment_id":"other"}));
+    context_call.environments = SpecTool::Context
+        .environments_for_input(&context_call)
+        .unwrap();
+    assert!(
+        SpecTool::Context
+            .with_updated_hook_input(&context_call, json!({"environment_id":original}))
+            .is_err()
+    );
+
+    f.run(
+        SpecTool::Finish,
+        json!({"environment_id":"other","task_id":task["task_id"]}),
+    )
+    .await
+    .unwrap();
+    assert!(approval.check_live().is_err());
+}
+
+#[tokio::test]
+async fn replacing_the_project_in_a_later_step_cannot_reuse_the_turn_grant() {
+    let f = Fixture::new().await;
+    f.approve().await;
+    let other = Fixture::new().await;
+    let mut command = f.call("exec_command", json!({"cmd":"echo blocked"}));
+    let approval = require_approval(&f.turn).unwrap();
+    approval.check_target(&command).await.unwrap();
+    let outside = f.call(
+        "exec_command",
+        json!({"cmd":"echo blocked","workdir":other.dir.path()}),
+    );
+    assert!(approval.check_target(&outside).await.is_err());
+    fs::create_dir_all(f.dir.path().join("nested/.git")).unwrap();
+    let nested = f.call(
+        "exec_command",
+        json!({"cmd":"echo blocked","workdir":"nested"}),
+    );
+    assert!(approval.check_target(&nested).await.is_err());
+    Arc::make_mut(&mut command.step_context).environments = other.turn.initial_environments.clone();
+
+    let mut registry = ToolRegistry::default();
+    registry.add(ExecCommandHandler::default());
+    let rejected = registry.dispatch_any_with_state(command, None).await;
+    assert!(
+        matches!(rejected, Err(FunctionCallError::RespondToModel(ref msg)) if msg.contains("does not cover"))
+    );
+}

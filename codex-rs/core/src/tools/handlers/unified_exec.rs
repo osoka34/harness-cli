@@ -90,7 +90,7 @@ pub(crate) struct ExecCommandArgs {
 }
 
 #[derive(Debug, Deserialize)]
-struct ExecCommandWorkdirArgs {
+pub(super) struct ExecCommandWorkdirArgs {
     // Keep this raw until after environment selection; relative paths must be
     // resolved against the selected environment cwd, not the process cwd.
     #[serde(default)]
@@ -99,7 +99,10 @@ struct ExecCommandWorkdirArgs {
 
 impl ExecCommandWorkdirArgs {
     /// Share cwd resolution between hooks and execution after environment selection.
-    fn resolve_cwd(&self, environment: &TurnEnvironment) -> Result<PathUri, FunctionCallError> {
+    pub(super) fn resolve_cwd(
+        &self,
+        environment: &TurnEnvironment,
+    ) -> Result<PathUri, FunctionCallError> {
         self.workdir
             .as_deref()
             .filter(|workdir| !workdir.is_empty())

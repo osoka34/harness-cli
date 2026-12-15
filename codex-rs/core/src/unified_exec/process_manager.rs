@@ -1959,6 +1959,7 @@ impl UnifiedExecProcessManager {
             process: Arc::clone(&entry.process),
             call_id: entry.call_id.clone(),
             environment_id: entry.environment_id.clone(),
+            cwd: entry.cwd.clone(),
         })
     }
 

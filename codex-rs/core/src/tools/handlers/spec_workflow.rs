@@ -7,12 +7,18 @@ use crate::function_tool::FunctionCallError;
 use crate::session::turn_context::TurnContext;
 use crate::session::turn_context::TurnEnvironment;
 use crate::tools::context::FunctionToolOutput;
+use crate::tools::context::ToolEnvironments;
 use crate::tools::context::ToolInvocation;
 use crate::tools::context::ToolOutput;
 use crate::tools::context::ToolPayload;
 use crate::tools::context::boxed_tool_output;
+use crate::tools::handlers::ENVIRONMENT_ID_DESCRIPTION;
+use crate::tools::handlers::ToolEnvironmentArgs;
+use crate::tools::handlers::function_tool_environment;
 use crate::tools::handlers::parse_arguments;
+use crate::tools::handlers::rewrite_function_arguments;
 use crate::tools::handlers::selected_executor;
+use crate::tools::handlers::unified_exec::ExecCommandWorkdirArgs;
 use crate::tools::registry::CoreToolRuntime;
 use crate::tools::registry::ToolExecutor;
 use crate::tools::registry::ToolExposure;
@@ -31,12 +37,14 @@ use codex_tools::ResponsesApiTool;
 use codex_tools::ToolName;
 use codex_tools::ToolSpec;
 use codex_utils_path_uri::PathUri;
+use memory::Grant;
 use memory::Memory;
 use memory::Project;
 use memory::State;
 use memory::Task;
 use serde::Deserialize;
 use std::io;
+use std::sync::Arc;
 
 const APPROVE: &str = "Согласовать и начать";
 const CANCEL: &str = "Отменить";
@@ -61,17 +69,85 @@ fn enabled(turn: &TurnContext) -> bool {
         && !turn.root_capabilities_restricted
 }
 
-pub(crate) fn require_approval(turn: &TurnContext) -> Result<(), FunctionCallError> {
+/// Keep only a weak reference to the original approval across hooks and user waits.
+#[derive(Default)]
+pub(crate) struct ApprovalCheck(Option<Arc<Grant>>);
+
+impl ApprovalCheck {
+    pub(crate) async fn check_target(
+        &self,
+        call: &ToolInvocation,
+    ) -> Result<(), FunctionCallError> {
+        let Some(grant) = &self.0 else {
+            return Ok(());
+        };
+        // An unqualified tool can act on the whole selection. Never authorize a
+        // multi-target call or an ambiguous selection with a single-project grant.
+        let env = call
+            .step_context
+            .environments
+            .resolve_env(call.environments.single_id())?;
+        let root = project_root(env).await.map_err(error)?;
+        let cwd = match (&call.environments, &call.payload) {
+            (ToolEnvironments::Terminal(terminal), _) => terminal.cwd.clone(),
+            (_, ToolPayload::Function { arguments })
+                if call.tool_name.is_default_namespace()
+                    && call.tool_name.name == "exec_command" =>
+            {
+                parse_arguments::<ExecCommandWorkdirArgs>(arguments)?.resolve_cwd(env)?
+            }
+            _ => env.cwd().clone(),
+        };
+        // A terminal can outlive a project switch on the same executor.
+        if cwd != *env.cwd()
+            && (!cwd.starts_with(&root)
+                || nearest_repository(env, &cwd)
+                    .await
+                    .map_err(error)?
+                    .is_some_and(|repo| repo != root))
+        {
+            return Err(error("Working directory is outside the approved project."));
+        }
+        let target = Project::new(env, root);
+        if !grant
+            .0
+            .upgrade()
+            .is_some_and(|approved| *approved == target)
+        {
+            return Err(error(
+                "Spec approval does not cover this environment and project. Check spec_context.",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn check_live(&self) -> Result<(), FunctionCallError> {
+        if self
+            .0
+            .as_ref()
+            .is_some_and(|grant| grant.0.upgrade().is_none())
+        {
+            return Err(error(
+                "Spec approval expired before execution. Check spec_context.",
+            ));
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn require_approval(turn: &TurnContext) -> Result<ApprovalCheck, FunctionCallError> {
     if !enabled(turn) {
-        return Ok(());
+        return Ok(ApprovalCheck::default());
     }
     if turn.mode() == ModeKind::Plan {
         return Err(error(
             "Plan is read-only. Use inspect_project for files and directories.",
         ));
     }
-    if memory::authorized(turn) {
-        return Ok(());
+    if let Some(grant) = turn.extension_data.get::<Grant>()
+        && grant.0.upgrade().is_some()
+    {
+        return Ok(ApprovalCheck(Some(grant)));
     }
     Err(error(
         "Spec approval required. Use inspect_project for read-only work. Use spec_context to check the task. For the same approved work use continue_spec. For new work use begin_spec if needed, then submit_spec.",
@@ -105,6 +181,13 @@ enum SpecTool {
 }
 
 impl CoreToolRuntime for SpecTool {
+    fn environments_for_input(
+        &self,
+        invocation: &ToolInvocation,
+    ) -> Result<ToolEnvironments, FunctionCallError> {
+        function_tool_environment(invocation, |args: ToolEnvironmentArgs| args.environment_id)
+    }
+
     fn available_before_spec(&self) -> bool {
         true
     }
@@ -191,6 +274,7 @@ impl ToolExecutor<ToolInvocation> for SpecTool {
             parameters: JsonSchema::object(
                 fields
                     .iter()
+                    .chain([&("environment_id", ENVIRONMENT_ID_DESCRIPTION)])
                     .map(|(key, help)| {
                         let description = Some(help.to_string());
                         let schema = if *key == "offset" {
@@ -227,17 +311,29 @@ impl SpecTool {
         }
     }
 
-    async fn run(&self, call: ToolInvocation) -> Result<Box<dyn ToolOutput>, FunctionCallError> {
+    async fn run(
+        &self,
+        mut call: ToolInvocation,
+    ) -> Result<Box<dyn ToolOutput>, FunctionCallError> {
+        // Direct callers can bypass registry resolution.
+        if matches!(call.environments, ToolEnvironments::All) {
+            call.environments = self.environments_for_input(&call)?;
+        }
         let ToolPayload::Function { arguments } = &call.payload else {
             return Err(error("Expected function arguments"));
         };
+        // PreToolUse has already bound the selector. Keep it out of the
+        // strict per-operation arguments and the saved proposal.
         let env = selected_executor(&call.environments, &call.step_context.environments)?;
+        let arguments = rewrite_function_arguments(arguments, self.name(), |args| {
+            args.remove("environment_id");
+        })?;
         let text = if matches!(self, Self::Inspect) {
-            inspect(env, parse_arguments(arguments)?)
+            inspect(env, parse_arguments(&arguments)?)
                 .await
                 .map_err(error)?
         } else {
-            self.task_call(&call, env, arguments).await?
+            self.task_call(&call, env, &arguments).await?
         };
         Ok(boxed_tool_output(FunctionToolOutput::from_text(
             text,
@@ -447,9 +543,15 @@ async fn read_doc(env: &TurnEnvironment, path: &PathUri) -> io::Result<Option<St
 }
 
 async fn project_root(env: &TurnEnvironment) -> io::Result<PathUri> {
+    Ok(nearest_repository(env, env.cwd())
+        .await?
+        .unwrap_or_else(|| env.cwd().clone()))
+}
+
+async fn nearest_repository(env: &TurnEnvironment, cwd: &PathUri) -> io::Result<Option<PathUri>> {
     let fs = env.environment().get_filesystem();
     let sandbox = env.sandbox_context(None);
-    for dir in env.cwd().ancestors() {
+    for dir in cwd.ancestors() {
         let marker = dir.join(".git").map_err(io::Error::other)?;
         if fs
             .get_metadata(
@@ -462,10 +564,10 @@ async fn project_root(env: &TurnEnvironment) -> io::Result<PathUri> {
             .await
             .is_ok()
         {
-            return Ok(dir);
+            return Ok(Some(dir));
         }
     }
-    Ok(env.cwd().clone())
+    Ok(None)
 }
 
 async fn submit(

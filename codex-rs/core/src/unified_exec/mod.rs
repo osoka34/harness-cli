@@ -121,6 +121,7 @@ pub(crate) struct TerminalSession {
     process: Arc<UnifiedExecProcess>,
     call_id: String,
     pub(crate) environment_id: String,
+    pub(crate) cwd: PathUri,
 }
 
 #[derive(Debug)]

@@ -21,6 +21,7 @@ use uuid::Uuid;
 #[derive(Default)]
 pub(super) struct Memory(pub(super) Mutex<Option<Task>>);
 
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct Project {
     root: PathUri,
     environment: String,
@@ -35,7 +36,7 @@ impl Project {
     }
 
     pub(super) fn matches(&self, task: &Task) -> bool {
-        self.root == task.project.root && self.environment == task.project.environment
+        *self == task.project
     }
 }
 
@@ -62,16 +63,10 @@ pub(super) struct Approval {
     requirements: String,
     // This is the only strong reference. Switching tasks or reauthorizing
     // another turn invalidates the old turn, even for delayed tool calls.
-    owner: Arc<()>,
+    owner: Arc<Project>,
 }
 
-struct Grant(Weak<()>);
-
-pub(super) fn authorized(turn: &TurnContext) -> bool {
-    turn.extension_data
-        .get::<Grant>()
-        .is_some_and(|grant| grant.0.upgrade().is_some())
-}
+pub(super) struct Grant(pub(super) Weak<Project>);
 
 impl Task {
     pub(super) fn new(project: Project, state: State) -> Self {
@@ -89,7 +84,7 @@ impl Task {
         summary: String,
         requirements: String,
     ) {
-        let owner = Arc::new(());
+        let owner = Arc::new(self.project.clone());
         turn.extension_data.insert(Grant(Arc::downgrade(&owner)));
         self.state = State::Approved(Approval {
             feature,
@@ -182,7 +177,7 @@ pub(super) async fn resume(
     let State::Approved(approval) = &mut task.state else {
         unreachable!()
     };
-    approval.owner = Arc::new(());
+    approval.owner = Arc::new(task.project.clone());
     for file in spec_files(Some(&args.feature)) {
         let name = file.path;
         let path = task
