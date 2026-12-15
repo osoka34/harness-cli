@@ -149,6 +149,10 @@ impl ToolExecutor<ToolInvocation> for RequestUserInputAsyncHandler {
 }
 
 impl CoreToolRuntime for RequestUserInputAsyncHandler {
+    fn available_before_spec(&self) -> bool {
+        true
+    }
+
     fn is_builtin_control_tool(&self) -> bool {
         true
     }

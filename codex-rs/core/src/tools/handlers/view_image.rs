@@ -225,6 +225,10 @@ impl ViewImageHandler {
 }
 
 impl CoreToolRuntime for ViewImageHandler {
+    fn available_before_spec(&self) -> bool {
+        true
+    }
+
     fn environments_for_input(
         &self,
         invocation: &ToolInvocation,

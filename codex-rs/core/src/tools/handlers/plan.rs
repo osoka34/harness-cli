@@ -98,6 +98,10 @@ impl PlanHandler {
 }
 
 impl CoreToolRuntime for PlanHandler {
+    fn available_before_spec(&self) -> bool {
+        true
+    }
+
     fn is_builtin_control_tool(&self) -> bool {
         true
     }

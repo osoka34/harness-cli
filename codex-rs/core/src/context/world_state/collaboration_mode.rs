@@ -14,6 +14,7 @@ use codex_protocol::models::ContentItemKind;
 use codex_protocol::models::input_text;
 use codex_protocol::protocol::COLLABORATION_MODE_CLOSE_TAG;
 use codex_protocol::protocol::COLLABORATION_MODE_OPEN_TAG;
+use codex_protocol::protocol::SessionSource;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -29,6 +30,7 @@ impl CollaborationModeState {
         mode: Option<ModeKind>,
         settings: &Settings,
         messages: ResolvedCollaborationModeMessages<'_>,
+        source: &SessionSource,
         update_plan_enabled: bool,
         custom_model_catalog: bool,
     ) -> Self {
@@ -67,6 +69,19 @@ impl CollaborationModeState {
                 instructions
             }
         });
+        // Apply the interactive workflow after catalog resolution, including the initial
+        // turn with no explicit mode. Hash the combined text so resume and mode changes
+        // refresh it once. Manual Plan and non-interactive callers keep their contracts.
+        let instructions = if matches!(source, SessionSource::Cli) && mode != Some(ModeKind::Plan) {
+            let mut text = instructions.unwrap_or_default();
+            if !text.is_empty() {
+                text.push_str("\n\n");
+            }
+            text.push_str(codex_prompts::SPEC_WORKFLOW);
+            Some(text)
+        } else {
+            instructions
+        };
         // Keep an empty-state snapshot so removing instructions clears retained history only once.
         let fragment = CollaborationModeInstructions {
             instructions: instructions.clone().unwrap_or_default(),

@@ -57,7 +57,8 @@ pub async fn build_prompt_input(
         &config,
         startup,
         crate::CodexAppsToolsCache::default(),
-        SessionSource::Exec,
+        // Preview the interactive CLI, including its spec workflow.
+        SessionSource::Cli,
         Arc::new(
             EnvironmentManager::from_codex_home(
                 config.codex_home.clone(),

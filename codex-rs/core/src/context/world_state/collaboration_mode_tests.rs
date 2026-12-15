@@ -51,6 +51,7 @@ fn instruction_updates_are_applied_once_in_retained_history() {
             Some(ModeKind::Default),
             &settings(instructions),
             ResolvedModelMessages::bundled().collaboration_modes(),
+            &SessionSource::Exec,
             /*update_plan_enabled*/ true,
             /*custom_model_catalog*/ false,
         ));
@@ -106,6 +107,7 @@ fn catalog_collaboration_messages_select_mode_variant() {
                 Some(mode),
                 &settings(Some("legacy instructions")),
                 messages,
+                &SessionSource::Exec,
                 /*update_plan_enabled*/ true,
                 /*custom_model_catalog*/ false,
             );
@@ -125,6 +127,7 @@ fn empty_catalog_collaboration_message_suppresses_legacy_instructions() {
         Some(ModeKind::Plan),
         &settings(Some("legacy plan instructions")),
         messages,
+        &SessionSource::Exec,
         /*update_plan_enabled*/ true,
         /*custom_model_catalog*/ false,
     );
@@ -151,6 +154,7 @@ fn missing_catalog_collaboration_message_uses_legacy_instructions() {
             Some(ModeKind::Plan),
             &settings(instructions),
             messages,
+            &SessionSource::Exec,
             /*update_plan_enabled*/ true,
             /*custom_model_catalog*/ false,
         );
@@ -176,6 +180,7 @@ fn legacy_collaboration_mode_snapshots_refresh_catalog_messages_once() {
                 Some(ModeKind::Default),
                 &settings(Some("stale legacy instructions")),
                 messages,
+                &SessionSource::Exec,
                 /*update_plan_enabled*/ true,
                 /*custom_model_catalog*/ false,
             );
@@ -219,7 +224,57 @@ fn collaboration_mode_state(mode: ModeKind, instructions: &str) -> Collaboration
         Some(mode),
         &settings(Some(instructions)),
         ResolvedModelMessages::bundled().collaboration_modes(),
+        &SessionSource::Exec,
         /*update_plan_enabled*/ true,
         /*custom_model_catalog*/ false,
     )
+}
+
+#[test]
+fn spec_workflow_applies_only_to_interactive_execution_and_refreshes_once() {
+    let messages = ResolvedCollaborationModeMessages {
+        default: ResolvedMessage::Catalog("catalog default"),
+        ..ResolvedModelMessages::bundled().collaboration_modes()
+    };
+    let state = |source, mode| {
+        CollaborationModeState::from_collaboration_mode(
+            mode,
+            &settings(None),
+            messages,
+            &source,
+            /*update_plan_enabled*/ true,
+            /*custom_model_catalog*/ false,
+        )
+    };
+    for mode in [None, Some(ModeKind::Default)] {
+        let cli = state(SessionSource::Cli, mode);
+        let exec = state(SessionSource::Exec, mode);
+        let text = cli.instructions.as_deref().unwrap();
+        assert!(text.ends_with(codex_prompts::SPEC_WORKFLOW));
+        if mode.is_some() {
+            assert!(text.starts_with("catalog default"));
+        }
+        assert!(
+            !exec
+                .instructions
+                .as_deref()
+                .unwrap_or_default()
+                .contains("specs/mission.md")
+        );
+        assert!(
+            !cli.render_diff(PreviousSectionState::Known(&exec.snapshot))
+                .1
+                .is_empty()
+        );
+        assert!(
+            cli.render_diff(PreviousSectionState::Known(&cli.snapshot))
+                .1
+                .is_empty()
+        );
+    }
+    let plan = Some(ModeKind::Plan);
+    assert_eq!(
+        state(SessionSource::Cli, plan).instructions,
+        state(SessionSource::Exec, plan).instructions
+    );
 }

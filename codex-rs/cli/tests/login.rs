@@ -511,7 +511,7 @@ fn login_with_access_token_rejects_invalid_jwt() -> Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn debug_prompt_input_omits_automatic_attribution() -> Result<()> {
+async fn debug_prompt_input_has_spec_workflow_without_automatic_attribution() -> Result<()> {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/backend-api/wham/settings/user"))
@@ -548,6 +548,16 @@ async fn debug_prompt_input_omits_automatic_attribution() -> Result<()> {
     assert!(!prompt.contains("Co-authored-by: Codex"));
     assert!(!prompt.contains("Generated with [Codex]"));
     assert!(!prompt.contains("<git_attribution>"));
+    assert_eq!(prompt.matches("specs/mission.md").count(), 1);
+    for marker in [
+        "specs/tech-stack.md",
+        "specs/roadmap.md",
+        "requirements.md",
+        "plan.md",
+        "validation.md",
+    ] {
+        assert!(prompt.contains(marker), "missing spec document: {marker}");
+    }
     server.verify().await;
     Ok(())
 }

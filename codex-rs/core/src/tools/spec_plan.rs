@@ -1613,6 +1613,7 @@ fn add_core_utility_tools(
     let environment_mode = tool_environment_mode(context.environments);
     let model_messages = ResolvedModelMessages::from_model(context.model_info);
 
+    crate::tools::handlers::spec_workflow::register(turn_context, registry);
     if turn_context.config.update_plan_enabled {
         registry.add(PlanHandler);
     }

@@ -123,6 +123,10 @@ impl ToolExecutor<ToolInvocation> for SendMessageToUserAsyncHandler {
 }
 
 impl CoreToolRuntime for SendMessageToUserAsyncHandler {
+    fn available_before_spec(&self) -> bool {
+        true
+    }
+
     fn is_builtin_control_tool(&self) -> bool {
         true
     }

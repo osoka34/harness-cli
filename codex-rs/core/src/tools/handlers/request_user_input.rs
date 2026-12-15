@@ -102,6 +102,10 @@ impl RequestUserInputHandler {
 }
 
 impl CoreToolRuntime for RequestUserInputHandler {
+    fn available_before_spec(&self) -> bool {
+        true
+    }
+
     fn is_builtin_control_tool(&self) -> bool {
         true
     }

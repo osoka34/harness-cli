@@ -76,6 +76,11 @@ pub(crate) const RESERVED_EXTERNAL_TOOL_NAMES: &[&str] = &["exec_command", "shel
 /// Implementers provide the shared `ToolExecutor` behavior plus optional
 /// core-owned metadata for hooks, telemetry, tool search, and argument diffs.
 pub(crate) trait CoreToolRuntime: ToolExecutor<ToolInvocation> {
+    /// Only audited, non-mutating handlers and the spec dialog can run before approval.
+    fn available_before_spec(&self) -> bool {
+        false
+    }
+
     /// The handler observes its cancellation token and must finish before dispatch is aborted.
     fn finishes_on_cancellation(&self) -> bool {
         false
@@ -865,6 +870,13 @@ impl ToolRegistry {
             }
         };
         let tool = Arc::clone(&registered_tool.runtime);
+        if !tool.available_before_spec()
+            && let Err(err) =
+                crate::tools::handlers::spec_workflow::require_approval(&invocation.turn)
+        {
+            dispatch_trace.record_failed(&err);
+            return Err(err);
+        }
         let telemetry_tags = tool.telemetry_tags(&invocation);
         let mut tool_result_tags = Vec::with_capacity(2 + telemetry_tags.len() + 1);
         let mut extra_trace_fields = Vec::new();
