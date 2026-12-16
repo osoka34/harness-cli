@@ -388,6 +388,75 @@ fn reserved_command_tools_reject_external_runtimes_without_a_builtin() {
 }
 
 #[tokio::test]
+async fn spec_workflow_allows_environment_and_tool_discovery_before_approval() -> anyhow::Result<()>
+{
+    use crate::session::tests::make_session_and_context_with_rx;
+    use crate::session::tests::update_selected_settings_for_test;
+    use crate::session::tests::update_turn_settings_for_test;
+    use crate::tools::handlers::EnvironmentInfoHandler;
+    use crate::tools::handlers::ToolSearchHandlerCache;
+    use crate::tools::handlers::WaitForEnvironmentHandler;
+    use crate::tools::handlers::spec_workflow;
+    use crate::tools::handlers::tool_search_spec::ToolSearchSourceListing;
+    use codex_protocol::config_types::ModeKind;
+    use codex_protocol::models::SearchToolCallParams;
+    use codex_protocol::protocol::SessionSource;
+
+    let mut registry = ToolRegistry::default();
+    registry.add(EnvironmentInfoHandler);
+    registry.add(WaitForEnvironmentHandler::default());
+    let search =
+        ToolSearchHandlerCache::default().get_or_build(&registry, ToolSearchSourceListing::Include);
+    registry.register_trusted(search);
+    for mode in [ModeKind::Default, ModeKind::Plan] {
+        let (session, mut turn, events) = make_session_and_context_with_rx().await;
+        let context = Arc::get_mut(&mut turn).unwrap();
+        context.session_source = SessionSource::Cli;
+        update_turn_settings_for_test(context, |settings| {
+            update_selected_settings_for_test(settings, |selected| {
+                selected.collaboration_mode.mode = mode;
+            });
+        });
+        let id = &turn
+            .initial_environments
+            .resolve_env(None)?
+            .selection
+            .environment_id;
+        let environment = ToolPayload::Function {
+            arguments: serde_json::json!({"environment_id": id}).to_string(),
+        };
+        let query = ToolPayload::ToolSearch {
+            arguments: SearchToolCallParams {
+                query: "calendar".into(),
+                limit: None,
+            },
+        };
+        for (name, payload) in [
+            ("environment_info", environment.clone()),
+            ("wait_for_environment", environment),
+            (codex_tools::TOOL_SEARCH_TOOL_NAME, query),
+        ] {
+            let mut invocation = test_invocation(
+                Arc::clone(&session),
+                Arc::clone(&turn),
+                name,
+                ToolName::plain(name),
+            );
+            invocation.payload = payload;
+            let result = tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                registry.dispatch_any_with_state(invocation, None),
+            )
+            .await??;
+            assert!(result.result.success_for_logging(), "{name}");
+            assert!(spec_workflow::require_approval(&turn).is_err());
+        }
+        assert!(events.is_empty());
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn external_tool_named_like_async_send_does_not_record_a_delivery() {
     let name = ToolName::namespaced("message_user", "send_message_to_user_async");
     let mut registry = ToolRegistry::default();

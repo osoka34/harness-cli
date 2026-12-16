@@ -98,31 +98,48 @@ pub(crate) async fn write_file_checked(
     contents: Vec<u8>,
     expected: Option<Vec<u8>>,
 ) -> io::Result<()> {
-    use std::io::Read;
-    use std::io::Seek;
     use std::io::Write;
 
     let path = path.to_owned();
     tokio::task::spawn_blocking(move || {
-        let mut file = imp::open_checked(&path, expected.is_none())?;
-        if let Some(expected) = expected {
+        write_checked_sync(&path, expected.as_deref(), |file| file.write_all(&contents))
+    })
+    .await
+    .map_err(io::Error::other)?
+}
+
+fn write_checked_sync(
+    path: &Path,
+    expected: Option<&[u8]>,
+    write: impl FnOnce(&mut std::fs::File) -> io::Result<()>,
+) -> io::Result<()> {
+    use std::io::Read;
+
+    // Hold the original's writer lock through publication. Only the staged file
+    // receives writes, so even a short write followed by an error is harmless.
+    let original = expected.map(|_| imp::open_checked(path)).transpose()?;
+    if let Some(original) = &original {
+        imp::reject_multiple_links(original)?;
+    }
+    let temp_path = path.with_file_name(format!(".{}.tmp", uuid::Uuid::new_v4()));
+    imp::stage_and_publish(path, &temp_path, original.as_ref(), |file| {
+        write(file)?;
+        file.sync_all()?;
+        if let (Some(mut original), Some(expected)) = (original.as_ref(), expected) {
+            // Compare after writing, immediately before replacing the directory entry.
             let mut actual = Vec::new();
-            (&mut file)
+            (&mut original)
                 .take(expected.len() as u64 + 1)
                 .read_to_end(&mut actual)?;
             if actual != expected {
                 return Err(invalid_output("file changed before writing"));
             }
-            file.rewind()?;
+            imp::verify_output_path(original, path)?;
+            imp::reject_multiple_links(original)?;
         }
-        imp::verify_output_path(&file, &path)?;
-        imp::reject_multiple_links(&file)?;
-        file.write_all(&contents)?;
-        file.set_len(contents.len() as u64)?;
-        imp::verify_output_path(&file, &path)
+        imp::verify_output_path(file, &temp_path)?;
+        imp::reject_multiple_links(file)
     })
-    .await
-    .map_err(io::Error::other)?
 }
 
 pub(crate) async fn write_file(path: &Path, contents: Vec<u8>) -> io::Result<()> {
@@ -170,6 +187,78 @@ mod output_tests {
     use super::BoundOutput;
     use pretty_assertions::assert_eq;
     use std::fs;
+
+    #[test]
+    fn checked_write_discards_partial_output() -> std::io::Result<()> {
+        use std::io::Write;
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().canonicalize()?;
+        let path = root.join("requirements.md");
+        for expected in [None, Some(b"original".as_slice())] {
+            if let Some(bytes) = expected {
+                fs::write(&path, bytes)?;
+            }
+            let err = super::write_checked_sync(&path, expected, |file| {
+                file.write_all(b"partial")?;
+                assert_eq!(fs::read(&path).ok().as_deref(), expected);
+                Err(std::io::ErrorKind::StorageFull.into())
+            })
+            .unwrap_err();
+            assert_eq!(err.kind(), std::io::ErrorKind::StorageFull);
+            assert_eq!(fs::read(&path).ok().as_deref(), expected);
+            assert_eq!(
+                fs::read_dir(&root)?.count(),
+                usize::from(expected.is_some())
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn checked_write_rejects_competing_creator_and_writer() -> std::io::Result<()> {
+        use std::io::Write;
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().canonicalize()?;
+        let path = root.join("requirements.md");
+        let result = super::write_checked_sync(&path, None, |file| {
+            fs::write(&path, b"original")?;
+            file.write_all(b"late")
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::read(&path)?, b"original");
+        super::write_checked_sync(&path, Some(b"original"), |file| {
+            let competing = super::write_checked_sync(&path, Some(b"original"), |other| {
+                other.write_all(b"racing")
+            });
+            assert!(competing.is_err());
+            file.write_all(b"new")
+        })?;
+        assert_eq!(fs::read(&path)?, b"new");
+        assert_eq!(fs::read_dir(&root)?.count(), 1);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn checked_write_rechecks_original_before_publish() -> std::io::Result<()> {
+        use std::io::Write;
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().canonicalize()?;
+        let path = root.join("requirements.md");
+        fs::write(&path, b"original")?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+        let result = super::write_checked_sync(&path, Some(b"original"), |file| {
+            fs::write(&path, b"manual")?;
+            file.write_all(b"late")
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::read(&path)?, b"manual");
+        super::write_checked_sync(&path, Some(b"manual"), |file| file.write_all(b"new"))?;
+        assert_eq!(fs::metadata(&path)?.permissions().mode() & 0o777, 0o600);
+        assert_eq!(fs::read_dir(&root)?.count(), 1);
+        Ok(())
+    }
 
     #[test]
     fn regular_output_is_truncated_only_when_written() -> std::io::Result<()> {

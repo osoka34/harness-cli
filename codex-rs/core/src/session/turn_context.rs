@@ -148,7 +148,6 @@ impl TurnEnvironment {
         &self.config().shell_environment_policy
     }
 
-    #[cfg(test)]
     pub(crate) fn config_mut(&mut self) -> &mut EnvironmentConfig {
         let EnvironmentConfigState::Ready(config) = &mut self.selection.config else {
             unreachable!("ready turn environments always carry resolved configuration")

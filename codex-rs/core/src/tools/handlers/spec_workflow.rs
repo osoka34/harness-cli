@@ -339,6 +339,14 @@ impl ToolExecutor<ToolInvocation> for SpecTool {
                         "resume",
                         "Set true with an explicit feature only when resuming that saved task in a fresh chat. Omit for inspection, Plan or review. Never replaces an active task.",
                     ),
+                    (
+                        "draft_field",
+                        "Read a complete unsaved field from active_task.truncated_fields, including feedback. Omit feature and resume. Repeat with next_offset as offset until null.",
+                    ),
+                    (
+                        "offset",
+                        "UTF-8 byte offset for draft_field only. Defaults to zero.",
+                    ),
                 ],
                 &[],
             ),
@@ -531,11 +539,13 @@ impl SpecTool {
             *active = Some(task);
             return Ok(result);
         }
+        if let Some(args) = lookup {
+            // Inspecting a second executor must neither expose nor discard the first task.
+            let visible = active.as_ref().filter(|task| project.matches(task));
+            return memory::context(visible, env, &project, &args, budget).await;
+        }
         if active.as_ref().is_some_and(|task| !project.matches(task)) {
             *active = None;
-        }
-        if let Some(args) = lookup {
-            return memory::context(active.as_ref(), env, &project, &args, budget).await;
         }
         if call.turn.extension_data.get::<Cancelled>().is_some()
             || call.cancellation_token.is_cancelled()

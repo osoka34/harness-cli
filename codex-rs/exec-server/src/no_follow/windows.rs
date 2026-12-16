@@ -3,6 +3,7 @@ use std::ffi::OsStr;
 use std::ffi::c_void;
 use std::io;
 use std::io::Write;
+use std::mem::offset_of;
 use std::mem::size_of;
 use std::mem::size_of_val;
 use std::os::windows::ffi::OsStrExt;
@@ -28,11 +29,14 @@ use windows_sys::Win32::Storage::FileSystem::DELETE;
 use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL;
 use windows_sys::Win32::Storage::FileSystem::FILE_DISPOSITION_INFO;
 use windows_sys::Win32::Storage::FileSystem::FILE_GENERIC_READ;
+use windows_sys::Win32::Storage::FileSystem::FILE_GENERIC_WRITE;
 use windows_sys::Win32::Storage::FileSystem::FILE_ID_INFO;
 use windows_sys::Win32::Storage::FileSystem::FILE_READ_ATTRIBUTES;
+use windows_sys::Win32::Storage::FileSystem::FILE_RENAME_INFO;
 use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_DELETE;
 use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_WRITE;
+use windows_sys::Win32::Storage::FileSystem::FILE_TRAVERSE;
 use windows_sys::Win32::Storage::FileSystem::FILE_WRITE_DATA;
 use windows_sys::Win32::Storage::FileSystem::FileDispositionInfo;
 use windows_sys::Win32::Storage::FileSystem::FileIdInfo;
@@ -69,6 +73,14 @@ struct ObjectAttributes {
 
 #[link(name = "ntdll")]
 unsafe extern "system" {
+    fn NtSetInformationFile(
+        file_handle: HANDLE,
+        io_status_block: *mut IO_STATUS_BLOCK,
+        file_information: *const c_void,
+        length: u32,
+        file_information_class: i32,
+    ) -> NTSTATUS;
+
     fn NtCreateFile(
         file_handle: *mut HANDLE,
         desired_access: u32,
@@ -424,22 +436,124 @@ pub(super) fn open_output(path: &Path) -> io::Result<std::fs::File> {
     Ok(file)
 }
 
-pub(super) fn open_checked(path: &Path, create: bool) -> io::Result<std::fs::File> {
-    let (access, disposition) = if create {
-        (FILE_READ_ATTRIBUTES | FILE_WRITE_DATA, FILE_CREATE)
-    } else {
-        (FILE_GENERIC_READ | FILE_WRITE_DATA, FILE_OPEN)
-    };
+pub(super) fn open_checked(path: &Path) -> io::Result<std::fs::File> {
+    // Deny other writers, but permit the final atomic rename while this handle is open.
     let handle = open_handle_with_sharing(
         path,
-        access,
-        disposition,
+        FILE_GENERIC_READ | FILE_WRITE_DATA,
+        FILE_OPEN,
         FILE_NON_DIRECTORY_FILE,
-        FILE_SHARE_READ,
+        FILE_SHARE_READ | FILE_SHARE_DELETE,
     )?;
     let file = std::fs::File::from(handle);
     validate_regular_file(&file, path)?;
     Ok(file)
+}
+
+pub(super) fn stage_and_publish(
+    path: &Path,
+    temp_path: &Path,
+    original: Option<&std::fs::File>,
+    prepare: impl FnOnce(&mut std::fs::File) -> io::Result<()>,
+) -> io::Result<()> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| super::invalid_output("missing parent"))?;
+    let name = path
+        .file_name()
+        .ok_or_else(|| super::invalid_output("missing file name"))?;
+    if name.as_encoded_bytes().contains(&b':') {
+        return Err(super::invalid_output(
+            "cannot replace an alternate data stream",
+        ));
+    }
+    let directory = open_handle_with_sharing(
+        parent,
+        FILE_TRAVERSE | FILE_READ_ATTRIBUTES,
+        FILE_OPEN,
+        FILE_DIRECTORY_FILE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE,
+    )?;
+    let temp = temp_path
+        .file_name()
+        .ok_or_else(|| super::invalid_output("missing temporary name"))?;
+    let mut temp: Vec<u16> = temp.encode_wide().chain([0]).collect();
+    let handle = open_nt_handle(
+        &mut temp,
+        Some(&directory),
+        FILE_GENERIC_WRITE | FILE_READ_ATTRIBUTES | DELETE,
+        FILE_CREATE,
+        FILE_NON_DIRECTORY_FILE,
+        OBJ_DONT_REPARSE,
+        FILE_SHARE_READ,
+    )?
+    .ok_or_else(reparse_error)?;
+    let mut file = std::fs::File::from(handle);
+    let result = prepare(&mut file)
+        .and_then(|()| publish_checked(&file, &directory, name, original.is_some()));
+    if let Err(error) = result {
+        // Delete only the file bound to this handle.
+        let _ = mark_for_deletion(file.as_raw_handle());
+        return Err(error);
+    }
+    verify_output_path(&file, path)
+}
+
+fn publish_checked(
+    file: &std::fs::File,
+    directory: &OwnedHandle,
+    name: &OsStr,
+    replace: bool,
+) -> io::Result<()> {
+    const FILE_RENAME_INFORMATION: i32 = 10;
+    const FILE_RENAME_INFORMATION_EX: i32 = 65;
+    const REPLACE_IF_EXISTS: u32 = 1;
+    const POSIX_SEMANTICS: u32 = 2;
+
+    let name: Vec<u16> = name.encode_wide().collect();
+    let size = size_of::<FILE_RENAME_INFO>() + size_of_val(name.as_slice());
+    let length = u32::try_from(size).map_err(|_| super::invalid_output("file name too long"))?;
+    let mut buffer = vec![0_usize; size.div_ceil(size_of::<usize>())];
+    let info = buffer.as_mut_ptr().cast::<FILE_RENAME_INFO>();
+    let mut io_status = IO_STATUS_BLOCK {
+        Anonymous: IO_STATUS_BLOCK_0 { Status: 0 },
+        Information: 0,
+    };
+    // SAFETY: Both handles remain open. The aligned buffer fits the header and
+    // the complete UTF-16 name. Use the native API to pin the parent directory,
+    // as in windows-sandbox-rs/src/file_write.rs.
+    let status = unsafe {
+        let class = if replace {
+            // Keep the checked handle open through the rename. Fail closed on
+            // filesystems without support for replacing an open file.
+            (*info).Anonymous.Flags = REPLACE_IF_EXISTS | POSIX_SEMANTICS;
+            FILE_RENAME_INFORMATION_EX
+        } else {
+            (*info).Anonymous.ReplaceIfExists = false;
+            FILE_RENAME_INFORMATION
+        };
+        (*info).RootDirectory = directory.as_raw_handle();
+        (*info).FileNameLength = size_of_val(name.as_slice()) as u32;
+        let filename = buffer
+            .as_mut_ptr()
+            .cast::<u8>()
+            .add(offset_of!(FILE_RENAME_INFO, FileName))
+            .cast::<u16>();
+        ptr::copy_nonoverlapping(name.as_ptr(), filename, name.len());
+        NtSetInformationFile(
+            file.as_raw_handle(),
+            &mut io_status,
+            info.cast(),
+            length,
+            class,
+        )
+    };
+    if status < 0 {
+        return Err(io::Error::from_raw_os_error(
+            unsafe { RtlNtStatusToDosError(status) } as i32,
+        ));
+    }
+    Ok(())
 }
 
 pub(super) async fn write_file(path: PathBuf, contents: Vec<u8>) -> io::Result<()> {
@@ -516,10 +630,14 @@ fn remove_sync(path: &Path, recursive: bool, force: bool) -> io::Result<()> {
         FILE_NON_DIRECTORY_FILE
     };
     let handle = open_handle(path, DELETE, FILE_OPEN, create_options)?;
+    mark_for_deletion(handle.as_raw_handle())
+}
+
+fn mark_for_deletion(handle: HANDLE) -> io::Result<()> {
     let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
     let result = unsafe {
         SetFileInformationByHandle(
-            handle.as_raw_handle(),
+            handle,
             FileDispositionInfo,
             (&raw const disposition).cast(),
             size_of::<FILE_DISPOSITION_INFO>() as u32,
@@ -528,7 +646,6 @@ fn remove_sync(path: &Path, recursive: bool, force: bool) -> io::Result<()> {
     if result == 0 {
         return Err(io::Error::last_os_error());
     }
-    drop(handle);
     Ok(())
 }
 

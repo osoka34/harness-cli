@@ -22,10 +22,15 @@ use tokio_util::sync::CancellationToken;
 
 use crate::codex_delegate::run_codex_thread_one_shot;
 use crate::config::Constrained;
+use crate::config::PermissionProfileSnapshot;
+use crate::config::Permissions;
+use crate::environment_selection::TurnEnvironmentSnapshot;
+use crate::environment_selection::TurnEnvironmentState;
 use crate::session::TurnInput;
 use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
 use crate::state::TaskKind;
+use crate::tools::handlers::spec_workflow;
 use crate::tools::handlers::spec_workflow::review::DRAFT_INSTRUCTIONS;
 use crate::tools::handlers::spec_workflow::review::ReviewSpec;
 use codex_features::Feature;
@@ -88,8 +93,19 @@ impl SessionTask for ReviewTask {
         )
         .await
         {
-            Some(receiver) => process_review_events(session.clone(), ctx.clone(), receiver).await,
-            None => None,
+            Ok(receiver) => process_review_events(session.clone(), ctx.clone(), receiver).await,
+            Err(error) if spec_workflow::enabled(&ctx) && !cancellation_token.is_cancelled() => {
+                let report = ReviewOutputEvent {
+                    overall_correctness: "review incomplete".into(),
+                    overall_explanation: format!(
+                        "Не удалось запустить ревью в режиме чтения. {error}"
+                    ),
+                    ..Default::default()
+                };
+                exit_review_mode(session, Some(report), ctx).await;
+                return Ok(None);
+            }
+            Err(_) => None,
         };
         let output = if let Some(mut response) = output {
             spec.finish(
@@ -115,24 +131,54 @@ impl SessionTask for ReviewTask {
     }
 }
 
+/// Thread defaults and owner-provided attachments are inherited separately. Only
+/// pass ready bindings so a pending owner's later update cannot restore writes.
+fn review_environments(
+    ctx: &TurnContext,
+    permissions: &mut Permissions,
+) -> anyhow::Result<TurnEnvironmentSnapshot> {
+    if !spec_workflow::enabled(ctx) {
+        return Ok(ctx.initial_environments.clone());
+    }
+
+    let mut snapshot = ctx.initial_environments.refresh_readiness();
+    anyhow::ensure!(
+        !snapshot.environments.is_empty(),
+        "Нет выбранного окружения."
+    );
+    for state in &mut snapshot.environments {
+        let TurnEnvironmentState::Ready(env) = state else {
+            anyhow::bail!("Окружение {} недоступно.", state.selection().environment_id);
+        };
+        let profile = env
+            .permission_profile()
+            .intersect_with_read_only()
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "Окружение {} использует внешнюю песочницу.",
+                    env.selection.environment_id
+                )
+            })?;
+        env.config_mut().permission_profile = PermissionProfileSnapshot::legacy(profile);
+    }
+    let profile = ctx
+        .permission_profile()
+        .intersect_with_read_only()
+        .ok_or_else(|| anyhow::anyhow!("Внешняя песочница не гарантирует режим чтения."))?;
+    permissions.set_permission_profile(profile)?;
+    Ok(snapshot)
+}
+
 async fn start_review_conversation(
     session: Arc<Session>,
     ctx: Arc<TurnContext>,
     input: Vec<ResolvedUserInput>,
     needs_draft: bool,
     cancellation_token: CancellationToken,
-) -> Option<async_channel::Receiver<Event>> {
+) -> anyhow::Result<async_channel::Receiver<Event>> {
     let config = ctx.config.clone();
     let mut sub_agent_config = config.as_ref().clone();
-    // Keep write access in the parent for the checked requirements draft only.
-    if crate::tools::handlers::spec_workflow::enabled(&ctx)
-        && let Some(profile) = ctx.permission_profile().intersect_with_read_only()
-    {
-        sub_agent_config
-            .permissions
-            .set_permission_profile(profile)
-            .ok()?;
-    }
+    let environments = review_environments(&ctx, &mut sub_agent_config.permissions)?;
     // Carry over review-only feature restrictions so the delegate cannot
     // re-enable blocked tools (web search, collab tools, view image).
     if let Err(err) = sub_agent_config
@@ -158,21 +204,21 @@ async fn start_review_conversation(
         .clone()
         .unwrap_or_else(|| ctx.model_info().slug.clone());
     sub_agent_config.model = Some(model);
-    (run_codex_thread_one_shot(
+    let (_session, io) = run_codex_thread_one_shot(
         sub_agent_config,
         Arc::clone(&session.services.auth_manager),
         Arc::clone(&session.services.models_manager),
         input,
         Arc::clone(&session),
         ctx.clone(),
+        environments,
         cancellation_token,
         SubAgentSource::Review,
         /*final_output_json_schema*/ None,
         /*initial_history*/ None,
     )
-    .await)
-        .ok()
-        .map(|(_session, io)| io.rx_event)
+    .await?;
+    Ok(io.rx_event)
 }
 
 // Keep the private draft out of the public review protocol. A malformed draft
@@ -353,3 +399,7 @@ pub(crate) async fn exit_review_mode(
         .ensure_rollout_materialized(PersistContext::Standard)
         .await;
 }
+
+#[cfg(test)]
+#[path = "review_tests.rs"]
+mod tests;

@@ -170,22 +170,78 @@ impl Task {
             }
             State::Revision { proposal, feedback } => {
                 let mut draft = json!(proposal);
+                let mut truncated_fields = Vec::new();
                 // Keep the entire draft in memory, but bound tool output on long interviews.
                 if let Some(fields) = draft.as_object_mut() {
-                    for field in fields.values_mut() {
+                    for (key, field) in fields.iter_mut() {
                         if let serde_json::Value::String(text) = field
                             && text.len() > limit
                         {
+                            truncated_fields.push(key.clone());
                             text.truncate(text.floor_char_boundary(limit));
                             text.push_str("…");
                         }
                     }
                 }
-                json!({"task_id":self.id, "stage":"draft", "feature":proposal.feature, "draft":draft, "feedback":excerpt("feedback", feedback, limit)})
+                if feedback.len() > limit {
+                    truncated_fields.push("feedback".into());
+                }
+                json!({
+                    "task_id":self.id, "stage":"draft", "feature":proposal.feature,
+                    "draft":draft, "feedback":excerpt("feedback", feedback, limit),
+                    "truncated_fields":truncated_fields,
+                })
             }
             State::Approved(approval) => {
                 json!({"task_id": self.id, "stage":"approved", "feature":approval.feature, "summary":excerpt("summary", &approval.summary, limit)})
             }
+        }
+    }
+
+    fn draft_page(
+        &self,
+        field: &str,
+        offset: usize,
+        budget: usize,
+    ) -> Result<String, FunctionCallError> {
+        let State::Revision { proposal, feedback } = &self.state else {
+            return Err(error("No draft is active in this project."));
+        };
+        let text = match field {
+            "feedback" => Some(feedback.as_str()),
+            "feature" => Some(proposal.feature.as_str()),
+            "summary" => Some(proposal.summary.as_str()),
+            "requirements_version" => proposal.requirements_version.as_deref(),
+            _ => spec_files(Some(&proposal.feature))
+                .find(|file| file.key == field)
+                .and_then(|file| (file.body)(proposal)),
+        }
+        .ok_or_else(|| {
+            error("Unknown or missing draft field. Check active_task.truncated_fields.")
+        })?;
+        let remaining = text
+            .get(offset..)
+            .ok_or_else(|| error("Invalid draft offset. Use zero or the returned next_offset."))?;
+        // Account for JSON escapes as well as the envelope. Never return an empty
+        // intermediate page or a cursor inside a UTF-8 character.
+        let mut size = remaining.len().min(budget);
+        loop {
+            let end = offset + remaining.floor_char_boundary(size);
+            if end == offset && end < text.len() {
+                return Err(error("Draft page exceeds the tool output budget."));
+            }
+            let output = json!({
+                "task_id":self.id, "draft_field":field, "offset":offset,
+                "text":&text[offset..end], "next_offset":(end < text.len()).then_some(end),
+            })
+            .to_string();
+            if output.len() <= budget {
+                return Ok(output);
+            }
+            if size == 0 {
+                return Err(error("Draft page exceeds the tool output budget."));
+            }
+            size /= 2;
         }
     }
 }
@@ -343,12 +399,14 @@ pub(super) fn spec_files(feature: Option<&str>) -> impl Iterator<Item = SpecFile
         }))
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Lookup {
     pub(super) feature: Option<String>,
     #[serde(default)]
     pub(super) resume: bool,
+    pub(super) draft_field: Option<String>,
+    pub(super) offset: Option<usize>,
 }
 
 // Optimistic version only. The dialog and the executor still check the actual contents.
@@ -363,6 +421,17 @@ pub(super) async fn context(
     args: &Lookup,
     budget: usize,
 ) -> Result<String, FunctionCallError> {
+    if let Some(field) = &args.draft_field {
+        if args.resume || args.feature.is_some() {
+            return Err(error("Omit feature and resume when reading a draft field."));
+        }
+        return active
+            .ok_or_else(|| error("No draft is active in this project."))?
+            .draft_page(field, args.offset.unwrap_or_default(), budget);
+    }
+    if args.offset.is_some() {
+        return Err(error("Only draft_field accepts an offset."));
+    }
     if args
         .feature
         .as_deref()
@@ -372,10 +441,24 @@ pub(super) async fn context(
     }
     match read_context(active, env, project, args, budget).await {
         // A failed destination (e.g. specs is a file) must not hide the live draft.
-        Err(err) if matches!(active.map(|t| &t.state), Some(State::Revision { .. })) => Ok(
-            json!({"active_task":active.map(|task| task.description(budget / 20)), "specs_dir":project.specs_dir.inferred_native_path_string(), "documents_error":err.to_string()})
-                .to_string(),
-        ),
+        Err(err) if matches!(active.map(|t| &t.state), Some(State::Revision { .. })) => {
+            let mut limit = budget / 20;
+            loop {
+                let output = json!({
+                    "active_task":active.map(|task| task.description(limit)),
+                    "specs_dir":project.specs_dir.inferred_native_path_string(),
+                    "documents_error":excerpt("error", &err.to_string(), limit),
+                })
+                .to_string();
+                if output.len() <= budget {
+                    return Ok(output);
+                }
+                if limit == 0 {
+                    return Err(error("Draft summary exceeds the tool output budget."));
+                }
+                limit /= 2;
+            }
+        }
         result => result,
     }
 }

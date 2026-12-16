@@ -495,8 +495,12 @@ base64 `chunk` of up to 1 MiB at an explicit `offset`.
 `fs/writeFileChecked` writes `dataBase64` without following symlinks. Omit
 `expectedBase64` to create a file exclusively. Supply the previous bytes in
 `expectedBase64` to check a single-link regular file before replacing its contents.
-A mismatch fails without truncating the file. Clients must not fall back to
-`fs/writeFile` if an older executor rejects this method.
+The executor writes and syncs a temporary sibling before publishing it atomically.
+A write failure or mismatch leaves the destination untouched. The parent directory
+must allow temporary files and renames. Replacement preserves Unix access bits,
+but creates a new file with directory-inherited metadata. Windows updates require
+support for replacing an open file and reject alternate data streams. Clients must
+not fall back to `fs/writeFile` if an older executor rejects this method.
 
 `fs/writeFile` requires a regular file. On Unix, `fs/copy` checks for an
 existing FIFO destination before starting a file copy.

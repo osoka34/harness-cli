@@ -100,6 +100,10 @@ impl ToolExecutor<ToolInvocation> for EnvironmentInfoHandler {
 }
 
 impl CoreToolRuntime for EnvironmentInfoHandler {
+    fn available_before_spec(&self) -> bool {
+        true
+    }
+
     fn environments_for_input(
         &self,
         invocation: &ToolInvocation,

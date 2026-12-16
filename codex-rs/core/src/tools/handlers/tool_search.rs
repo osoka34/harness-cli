@@ -304,7 +304,12 @@ impl ToolSearchHandler {
     }
 }
 
-impl CoreToolRuntime for ToolSearchHandler {}
+impl CoreToolRuntime for ToolSearchHandler {
+    fn available_before_spec(&self) -> bool {
+        // Discovery only returns schemas. Invoking a result goes through dispatch again.
+        true
+    }
+}
 
 impl ToolSearchHandler {
     async fn search_code_mode(

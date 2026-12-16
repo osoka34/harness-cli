@@ -165,7 +165,11 @@ impl ToolExecutor<ToolInvocation> for WaitForEnvironmentHandler {
     }
 }
 
-impl CoreToolRuntime for WaitForEnvironmentHandler {}
+impl CoreToolRuntime for WaitForEnvironmentHandler {
+    fn available_before_spec(&self) -> bool {
+        true
+    }
+}
 
 fn environment_failure(environment_id: &str, error: &str) -> FunctionCallError {
     let reason = ErrorContextBudget::default().take(error);

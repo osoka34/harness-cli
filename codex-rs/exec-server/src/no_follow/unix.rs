@@ -174,6 +174,10 @@ pub(super) fn output_path(path: &Path) -> io::Result<PathBuf> {
 
 pub(super) fn verify_output_path(file: &std::fs::File, path: &Path) -> io::Result<()> {
     let (dir, leaf) = parent(path)?;
+    verify_entry(file, &dir, &leaf)
+}
+
+fn verify_entry(file: &std::fs::File, dir: &OwnedFd, leaf: &std::ffi::OsStr) -> io::Result<()> {
     let named = statat(dir, leaf, AtFlags::SYMLINK_NOFOLLOW)?;
     let bound = fstat(file)?;
     if (named.st_dev, named.st_ino) != (bound.st_dev, bound.st_ino) {
@@ -231,18 +235,13 @@ pub(super) fn open_file_sync(path: &Path) -> io::Result<std::fs::File> {
     Ok(file)
 }
 
-pub(super) fn open_checked(path: &Path, create: bool) -> io::Result<std::fs::File> {
+pub(super) fn open_checked(path: &Path) -> io::Result<std::fs::File> {
     let (parent, leaf) = parent(path)?;
-    let access = if create {
-        OFlags::CREATE | OFlags::EXCL | OFlags::WRONLY
-    } else {
-        OFlags::RDWR
-    };
     let file = std::fs::File::from(openat(
         &parent,
         leaf,
-        access | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK,
-        Mode::from_raw_mode(0o666),
+        OFlags::RDWR | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK,
+        Mode::empty(),
     )?);
     if !file.metadata()?.is_file() {
         return Err(super::invalid_output("path is not a regular file"));
@@ -250,6 +249,55 @@ pub(super) fn open_checked(path: &Path, create: bool) -> io::Result<std::fs::Fil
     // Serialize checked writers without waiting on other processes.
     file.try_lock()?;
     Ok(file)
+}
+
+pub(super) fn stage_and_publish(
+    path: &Path,
+    temp_path: &Path,
+    original: Option<&std::fs::File>,
+    prepare: impl FnOnce(&mut std::fs::File) -> io::Result<()>,
+) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (dir, leaf) = parent(path)?;
+    let temp = temp_path
+        .file_name()
+        .ok_or_else(|| super::invalid_output("missing temporary name"))?;
+    let mut file = std::fs::File::from(openat(
+        &dir,
+        temp,
+        OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::from_raw_mode(if original.is_some() { 0o600 } else { 0o666 }),
+    )?);
+    let result: io::Result<()> = (|| {
+        file.try_lock()?;
+        prepare(&mut file)?;
+        if let Some(original) = original {
+            // Preserve access bits without transferring setuid/setgid to a new inode.
+            let mode = original.metadata()?.permissions().mode() & 0o777;
+            file.set_permissions(std::fs::Permissions::from_mode(mode))?;
+            verify_entry(original, &dir, &leaf)?;
+        }
+        verify_entry(&file, &dir, temp)?;
+        if original.is_some() {
+            rustix::fs::renameat(&dir, temp, &dir, &leaf)?;
+        } else {
+            // Publish a complete new file without overwriting a competing creator.
+            #[cfg(any(target_vendor = "apple", target_os = "linux", target_os = "android"))]
+            rustix::fs::renameat_with(&dir, temp, &dir, &leaf, rustix::fs::RenameFlags::NOREPLACE)?;
+            #[cfg(not(any(target_vendor = "apple", target_os = "linux", target_os = "android")))]
+            {
+                rustix::fs::linkat(&dir, temp, &dir, &leaf, AtFlags::empty())?;
+                unlinkat(&dir, temp, AtFlags::empty())?;
+            }
+        }
+        Ok(())
+    })();
+    if result.is_err() && verify_entry(&file, &dir, temp).is_ok() {
+        let _ = unlinkat(&dir, temp, AtFlags::empty());
+    }
+    result?;
+    verify_output_path(&file, path)
 }
 
 pub(super) async fn write_file(path: PathBuf, contents: Vec<u8>) -> io::Result<()> {

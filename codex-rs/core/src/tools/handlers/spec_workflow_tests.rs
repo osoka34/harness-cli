@@ -540,6 +540,78 @@ async fn interview_and_draft_survive_followups_without_repeating_the_dialog() {
 }
 
 #[tokio::test]
+async fn draft_pages_recover_unsaved_text_and_feedback_within_the_serialized_budget() {
+    let mut f = Fixture::new().await;
+    let mut proposal = draft();
+    let requirements = "案🧪\n\"\\".repeat(1500);
+    let note = "Обсудить\t🧪".repeat(900);
+    proposal["requirements"] = json!(requirements);
+    f.dialog(SpecTool::Submit, proposal, &["Уточнить", &note], || {})
+        .await
+        .unwrap_err();
+    f.next_turn();
+    update_turn_settings_for_test(Arc::get_mut(&mut f.turn).unwrap(), |settings| {
+        Arc::make_mut(&mut settings.model_info).truncation_policy =
+            codex_protocol::openai_models::TruncationPolicyConfig::bytes(4096);
+    });
+    let ctx = f.lookup().await;
+    let task = &ctx["active_task"];
+    assert_eq!(
+        task["truncated_fields"],
+        json!(["requirements", "feedback"])
+    );
+    // The full draft must also be readable if document discovery fails.
+    fs::write(f.dir.path().join("specs"), "occupied").unwrap();
+    let fallback = f.lookup().await;
+    assert!(fallback["documents_error"].is_string());
+    assert_eq!(fallback["active_task"]["task_id"], task["task_id"]);
+    for (field, expected) in [
+        ("requirements", requirements),
+        ("feedback", format!("Уточнить\n{note}")),
+    ] {
+        let mut recovered = String::new();
+        let mut offset = 0;
+        loop {
+            let output = f
+                .run(
+                    SpecTool::Context,
+                    json!({"draft_field":field, "offset":offset}),
+                )
+                .await
+                .unwrap();
+            assert!(output.len() <= 4096);
+            let page: Value = serde_json::from_str(&output).unwrap();
+            assert_eq!(page["task_id"], task["task_id"]);
+            assert_eq!(page["offset"], offset);
+            recovered.push_str(page["text"].as_str().unwrap());
+            if page["next_offset"].is_null() {
+                break;
+            }
+            assert_eq!(page["next_offset"], recovered.len());
+            assert!(recovered.len() > offset);
+            offset = recovered.len();
+        }
+        assert!(offset > 0);
+        assert_eq!(recovered, expected);
+    }
+    for args in [
+        json!({"offset":0}),
+        json!({"draft_field":"unknown"}),
+        json!({"draft_field":"requirements","offset":1}),
+        json!({"draft_field":"requirements","offset":999999}),
+        json!({"draft_field":"feedback","feature":task["feature"]}),
+        json!({"draft_field":"feedback","resume":true}),
+    ] {
+        assert!(f.run(SpecTool::Context, args).await.is_err());
+    }
+    assert!(require_approval(&f.turn).is_err());
+    assert_eq!(
+        fs::read_to_string(f.dir.path().join("specs")).unwrap(),
+        "occupied"
+    );
+}
+
+#[tokio::test]
 async fn same_scope_resumes_after_progress_but_finish_revokes_the_grant() {
     let mut f = Fixture::new().await;
     let args = f.approve().await;
@@ -655,7 +727,7 @@ async fn serialized_context_fits_the_model_budget_without_splicing_documents() {
         .unwrap();
     let args = memory::Lookup {
         feature: Some(feature.into()),
-        resume: false,
+        ..Default::default()
     };
     let output = memory::context(None, env, &project, &args, 10_000)
         .await
@@ -962,9 +1034,7 @@ async fn approval_never_replaces_existing_decision_history() {
     assert!(require_approval(&f.turn).is_err());
 }
 
-#[tokio::test]
-async fn explicit_environment_routes_spec_tools_and_limits_the_grant() {
-    let mut f = Fixture::new().await;
+fn add_other_environment(f: &mut Fixture) -> String {
     let environments = &mut Arc::get_mut(&mut f.turn)
         .unwrap()
         .initial_environments
@@ -976,7 +1046,49 @@ async fn explicit_environment_routes_spec_tools_and_limits_the_grant() {
     };
     env.selection.environment_id = "other".into();
     environments.push(other);
+    original
+}
 
+#[tokio::test]
+async fn inspecting_another_environment_keeps_the_draft_private_and_intact() {
+    let mut f = Fixture::new().await;
+    let original = add_other_environment(&mut f);
+    let mut proposal = draft();
+    proposal["environment_id"] = json!(original);
+    f.dialog(
+        SpecTool::Submit,
+        proposal,
+        &["Уточнить", "private feedback"],
+        || {},
+    )
+    .await
+    .unwrap_err();
+    let lookup = json!({"environment_id":original});
+    let before = f.run(SpecTool::Context, lookup.clone()).await.unwrap();
+    assert!(before.contains("private feedback"));
+    let other = f
+        .run(SpecTool::Context, json!({"environment_id":"other"}))
+        .await
+        .unwrap();
+    let ctx: Value = serde_json::from_str(&other).unwrap();
+    assert!(ctx["active_task"].is_null());
+    assert!(ctx["selected_feature"].is_null());
+    assert!(
+        f.run(
+            SpecTool::Context,
+            json!({"environment_id":"other","draft_field":"feedback"})
+        )
+        .await
+        .is_err()
+    );
+    assert_eq!(f.run(SpecTool::Context, lookup).await.unwrap(), before);
+    assert!(require_approval(&f.turn).is_err());
+}
+
+#[tokio::test]
+async fn explicit_environment_routes_spec_tools_and_limits_the_grant() {
+    let mut f = Fixture::new().await;
+    let original = add_other_environment(&mut f);
     let mut registry = ToolRegistry::default();
     register(&f.turn, &mut registry);
     registry.add(ExecCommandHandler::default());
@@ -1005,6 +1117,13 @@ async fn explicit_environment_routes_spec_tools_and_limits_the_grant() {
     assert_eq!(task["stage"], "approved");
 
     let approval = require_approval(&f.turn).unwrap();
+    let other = f
+        .run(SpecTool::Context, json!({"environment_id":original}))
+        .await
+        .unwrap();
+    let other: Value = serde_json::from_str(&other).unwrap();
+    assert!(other["active_task"].is_null());
+    approval.check_live().unwrap();
     let exec = CodeModeExecuteHandler::new(
         create_code_mode_tool(String::new()),
         vec![],
