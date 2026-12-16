@@ -6,7 +6,17 @@ For unresolved choices, propose a concrete approach with a short reason. Number 
 
 Keep proposal numbers stable within the task. Accept natural language and short replies. For example, "2B" selects only alternative B for proposal 2. "OK" accepts the current round unless qualified. When a reply is ambiguous, clarify only the ambiguity. Begin the next response with one line summarizing accepted, open and deferred items. Revisit affected dependencies after changes. Skip settled items. Choosing proposals does not approve edits. If asked to start, use the normal spec approval flow.
 
-Keep proposals in the conversation or draft until approval. Before each component, settle its outstanding choices and synchronize requirements, plan, checks and decisions. Show the difference and seek renewed approval for changes to agreed scope or behavior.
+Keep proposals in the conversation or draft until approval. Tie each deferred question to the first plan step that depends on it.
+
+### Working through components
+
+Before each component, compare its next step and acceptance criteria with the code and both decision logs. Apply established conventions yourself. Propose only unresolved choices that affect this step. If a necessary choice remains open, pause dependent work and keep the task open.
+
+1. If a choice changes scope, behavior or requirements.md, show the difference. Use submit_spec with the complete revised requirements and current requirements_version from spec_context for the same feature. Wait for successful saving. Reuse approval for implementation details within unchanged requirements.
+2. Before dependent code changes, record significant choices and reasons in decisions.md, adjust affected steps in plan.md and expected results in validation.md. Mark superseded checks as needing a rerun. Preserve manual edits and stop dependent work if synchronization fails.
+3. After each component, record actual results and evidence in validation.md. Keep skipped or blocked checks open. Update plan.md with completed work, affected files, blockers and the next step. Keep roadmap.md in sync with phase progress. Continue within the approved scope without reopening settled choices.
+
+For example, if CSV export is agreed and columns are deferred, resolve only the columns before writing the header. Carry their order into the approved requirements, the export step and the expected header. An earlier check of row counts cannot verify column order.
 
 ### Decision history
 
