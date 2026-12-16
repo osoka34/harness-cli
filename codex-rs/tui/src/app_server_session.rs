@@ -166,7 +166,6 @@ use codex_protocol::models::ActivePermissionProfile;
 use codex_protocol::models::BaseInstructionsProvenance;
 use codex_protocol::models::PermissionProfile;
 use codex_protocol::models::ResponseItem;
-use codex_protocol::openai_models::ModelAvailabilityNux;
 use codex_protocol::openai_models::ModelPreset;
 use codex_protocol::openai_models::ModelServiceTier;
 use codex_protocol::openai_models::ModelUpgrade;
@@ -3069,9 +3068,9 @@ pub(crate) fn model_preset_from_api_model(model: ApiModel) -> ModelPreset {
         upgrade,
         show_in_picker: !model.hidden,
         multi_agent_version: None,
-        availability_nux: model.availability_nux.map(|nux| ModelAvailabilityNux {
-            message: nux.message,
-        }),
+        // Keep model promotions out of startup tips and welcome offers. Migration
+        // and retirement notices travel separately in `upgrade`.
+        availability_nux: None,
         // `model/list` already returns models filtered for the active client/auth context.
         supported_in_api: true,
         input_modalities: model.input_modalities,
@@ -4249,6 +4248,24 @@ mod tests {
             available_access_programs: None,
             is_default: false,
         }
+    }
+
+    #[test]
+    fn model_preset_from_api_model_skips_promotions_but_keeps_migration_notices() {
+        let mut model = api_model_with_upgrade_retirement_at(Some(1_900_000_000));
+        model.availability_nux = Some(codex_app_server_protocol::ModelAvailabilityNux {
+            message: "Try a new model at a lower cost.".to_string(),
+        });
+
+        let preset = model_preset_from_api_model(model);
+        assert_eq!(preset.availability_nux, None);
+        assert!(preset.show_in_picker);
+        let upgrade = preset.upgrade.expect("replacement model");
+        assert_eq!(upgrade.id, "replacement-model");
+        assert_eq!(
+            upgrade.retirement_at.map(|timestamp| timestamp.timestamp()),
+            Some(1_900_000_000)
+        );
     }
 
     #[test]
