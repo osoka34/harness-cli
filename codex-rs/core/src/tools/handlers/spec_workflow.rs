@@ -9,6 +9,7 @@ use crate::function_tool::FunctionCallError;
 use crate::session::turn_context::TurnContext;
 use crate::session::turn_context::TurnEnvironment;
 use crate::tools::context::FunctionToolOutput;
+use crate::tools::context::ToolCallSource;
 use crate::tools::context::ToolEnvironments;
 use crate::tools::context::ToolInvocation;
 use crate::tools::context::ToolOutput;
@@ -20,6 +21,7 @@ use crate::tools::handlers::function_tool_environment;
 use crate::tools::handlers::parse_arguments;
 use crate::tools::handlers::rewrite_function_arguments;
 use crate::tools::handlers::selected_executor;
+use crate::tools::handlers::unified_exec::ExecCommandArgs;
 use crate::tools::handlers::unified_exec::ExecCommandWorkdirArgs;
 use crate::tools::registry::CoreToolRuntime;
 use crate::tools::registry::ToolExecutor;
@@ -29,10 +31,13 @@ use codex_exec_server::CreateDirectoryOptions;
 use codex_exec_server::GetMetadataOptions;
 use codex_exec_server::ReadFileOptions;
 use codex_protocol::config_types::ModeKind;
+use codex_protocol::parse_command::ParsedCommand;
 use codex_protocol::protocol::SessionSource;
 use codex_protocol::request_user_input::RequestUserInputArgs;
 use codex_protocol::request_user_input::RequestUserInputQuestion;
 use codex_protocol::request_user_input::RequestUserInputQuestionOption;
+use codex_shell_command::bash::parse_shell_script_into_commands;
+use codex_shell_command::parse_command::parse_command;
 use codex_tools::JsonSchema;
 use codex_tools::ResponsesApiTool;
 use codex_tools::ToolName;
@@ -52,6 +57,7 @@ const CANCEL: &str = "Отменить";
 const MAX_DOC_BYTES: usize = 128 * 1024;
 
 struct Cancelled;
+struct SpecPrompted;
 
 pub(crate) fn forget_task(thread: &codex_extension_api::ExtensionData) {
     thread.remove::<Memory>();
@@ -153,6 +159,75 @@ pub(crate) fn require_approval(turn: &TurnContext) -> Result<ApprovalCheck, Func
     Err(error(
         "Spec approval required. Use inspect_project for files and inspect_repository for Git and literal search. Use spec_context to check the task. For the same approved work use continue_spec. For new work use begin_spec if needed, then submit_spec.",
     ))
+}
+
+/// A blocked call stays blocked even if the user answers. Only submit_spec or
+/// continue_spec may grant access to a later invocation.
+pub(crate) async fn approval_for_dispatch(
+    call: &ToolInvocation,
+    tool: &dyn CoreToolRuntime,
+) -> Result<ApprovalCheck, FunctionCallError> {
+    let turn = &call.turn;
+    let blocked = match require_approval(turn) {
+        Ok(check) => return Ok(check),
+        Err(err) => err,
+    };
+    if turn.mode() == ModeKind::Plan || matches!(call.source, ToolCallSource::CodeMode { .. }) {
+        return Err(blocked);
+    }
+    if turn.extension_data.get::<Cancelled>().is_some() || call.cancellation_token.is_cancelled() {
+        return Err(error("Cancelled. Stop and wait for a new user request."));
+    }
+    if turn.extension_data.get::<SpecPrompted>().is_some() || inspection_attempt(call) {
+        return Err(blocked);
+    }
+    let memory = call
+        .session
+        .services
+        .thread_extension_data
+        .get_or_init(Memory::default);
+    // Share the lock with explicit begin_spec and submit_spec. A rejected
+    // operation must never reset an interview, draft or resumable approval.
+    let Ok(mut active) = memory.0.try_lock() else {
+        return Err(blocked);
+    };
+    if active.is_some() || turn.extension_data.get::<SpecPrompted>().is_some() {
+        return Err(blocked);
+    }
+    let Ok(target) = tool.environments_for_input(call) else {
+        return Err(blocked);
+    };
+    let env = call
+        .step_context
+        .environments
+        .resolve_env(target.single_id())?;
+    let root = project_root(env).await.map_err(error)?;
+    let project = Project::resolve(env, root).await.map_err(error)?;
+    let reply = begin_interview(call, project, &mut active).await?;
+    Err(error(format!(
+        "Spec approval required. The action was not executed. The user already answered begin_spec: {reply}\nUse spec_context. Respect their choice and do not repeat the question. Only submit_spec can approve a new draft."
+    )))
+}
+
+// This only suppresses the interview for recognizable inspection attempts.
+// Even a misclassified command remains blocked by the same approval check.
+fn inspection_attempt(call: &ToolInvocation) -> bool {
+    if !call.tool_name.is_default_namespace() || call.tool_name.name != "exec_command" {
+        return false;
+    }
+    let ToolPayload::Function { arguments } = &call.payload else {
+        return false;
+    };
+    let Ok(args) = parse_arguments::<ExecCommandArgs>(arguments) else {
+        return false;
+    };
+    parse_shell_script_into_commands(&args.cmd).is_some_and(|commands| {
+        commands.iter().all(|argv| {
+            matches!(argv.as_slice(), [name] if name == "pwd")
+                || matches!(argv.as_slice(), [git, sub, ..] if git == "git" && matches!(sub.as_str(), "status" | "diff" | "log" | "show" | "merge-base" | "rev-parse"))
+                || parse_command(argv).iter().all(|c| !matches!(c, ParsedCommand::Unknown { .. }))
+        })
+    })
 }
 
 /// Only the Code Mode wrappers delegate all executor access back through
@@ -446,27 +521,7 @@ impl SpecTool {
                     ));
                 }
                 *active = None;
-                let reply = ask(
-                    call,
-                    "У тебя уже есть спека или составим её вместе?".into(),
-                    &[
-                        (
-                            "Составим вместе",
-                            "Агент изучит проект и предложит варианты по открытым пунктам.",
-                        ),
-                        ("Есть спека", "Укажи путь или вставь текст."),
-                        ("Напишу сам", "Агент подождёт твоего черновика."),
-                        (CANCEL, "Остановить работу без правок."),
-                    ],
-                )
-                .await?;
-                *active = Some(Task::new(
-                    project,
-                    State::Interview {
-                        source: reply.clone(),
-                    },
-                ));
-                Ok(reply)
+                begin_interview(call, project, &mut active).await
             }
             Self::Submit => {
                 // Invalidate any previous approval even if parsing or saving the replacement fails.
@@ -510,14 +565,44 @@ impl SpecTool {
     }
 }
 
+async fn begin_interview(
+    call: &ToolInvocation,
+    project: Project,
+    active: &mut Option<Task>,
+) -> Result<String, FunctionCallError> {
+    let reply = ask(
+        call,
+        SpecTool::Begin.name(),
+        "У тебя уже есть спека или составим её вместе?".into(),
+        &[
+            (
+                "Составим вместе",
+                "Агент изучит проект и предложит варианты по открытым пунктам.",
+            ),
+            ("Есть спека", "Укажи путь или вставь текст."),
+            ("Напишу сам", "Агент подождёт твоего черновика."),
+            (CANCEL, "Остановить работу без правок."),
+        ],
+    )
+    .await?;
+    *active = Some(Task::new(
+        project,
+        State::Interview {
+            source: reply.clone(),
+        },
+    ));
+    Ok(reply)
+}
+
 async fn ask(
     call: &ToolInvocation,
+    question_id: &str,
     question: String,
     choices: &[(&str, &str)],
 ) -> Result<String, FunctionCallError> {
     let args = RequestUserInputArgs {
         questions: vec![RequestUserInputQuestion {
-            id: call.tool_name.name.clone(),
+            id: question_id.to_string(),
             header: "Спецификация".into(),
             question,
             is_other: false,
@@ -535,13 +620,14 @@ async fn ask(
         is_blocking: true,
         auto_resolution_ms: None,
     };
-    let response = call
-        .session
-        .prompt_user(&call.turn, call.call_id.clone().into(), args, false)
-        .await;
+    call.turn.extension_data.insert(SpecPrompted);
+    let response = tokio::select! {
+        _ = call.cancellation_token.cancelled() => None,
+        response = call.session.prompt_user(&call.turn, call.call_id.clone().into(), args, false) => response,
+    };
     let answers = response
         .as_ref()
-        .and_then(|r| r.answers.get(&call.tool_name.name))
+        .and_then(|r| r.answers.get(question_id))
         .map(|a| a.answers.as_slice())
         .unwrap_or_default();
     if answers.is_empty() || answers[0] == CANCEL || call.cancellation_token.is_cancelled() {
@@ -748,6 +834,7 @@ async fn submit(
     let action = actions.join("\n");
     let reply = ask(
         call,
+        SpecTool::Submit.name(),
         format!("{display_folder}/\n{summary}\n{action}"),
         &[
             ("Уточнить", "Обсудить изменения без записи."),

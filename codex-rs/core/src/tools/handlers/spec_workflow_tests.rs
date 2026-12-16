@@ -4,6 +4,8 @@ use crate::environment_selection::TurnEnvironmentState;
 use crate::session::session::Session;
 use crate::session::step_context::StepContext;
 use crate::session::tests::make_session_and_context_with_rx;
+use crate::session::tests::update_selected_settings_for_test;
+use crate::session::tests::update_turn_settings_for_test;
 use crate::state::ActiveTurn;
 use crate::tools::code_mode::CodeModeExecuteHandler;
 use crate::tools::code_mode::CodeModeWaitHandler;
@@ -89,10 +91,25 @@ impl Fixture {
     ) -> Result<String, FunctionCallError> {
         let name = tool.name();
         let call = self.call(name, args);
-        let mut task =
-            tokio::spawn(async move { tool.run(call).await.map(|out| out.log_output()) });
+        self.answer_dialog(
+            name,
+            async move { tool.run(call).await.map(|out| out.log_output()) },
+            answers,
+            while_open,
+        )
+        .await
+    }
+
+    async fn answer_dialog(
+        &self,
+        name: &str,
+        operation: impl Future<Output = Result<String, FunctionCallError>>,
+        answers: &[&str],
+        while_open: impl FnOnce(),
+    ) -> Result<String, FunctionCallError> {
+        tokio::pin!(operation);
         let event = tokio::select! {
-            result = &mut task => panic!("missing dialog: {result:?}"),
+            result = &mut operation => panic!("missing dialog: {result:?}"),
             event = self.events.recv() => event.unwrap(),
             _ = tokio::time::sleep(Duration::from_secs(8)) => panic!("dialog timeout"),
         };
@@ -122,7 +139,7 @@ impl Fixture {
                 },
             )
             .await;
-        task.await.unwrap()
+        operation.await
     }
 }
 
@@ -165,10 +182,35 @@ async fn blocks_dispatch_but_permits_inspection() {
         })
         .unwrap(),
     );
+    let mut patch = f.call("apply_patch", json!({}));
+    patch.payload = ToolPayload::Custom {
+        input: "*** Begin Patch\n*** Add File: early.txt\n+early\n*** End Patch".into(),
+    };
+    let result = f
+        .answer_dialog(
+            "begin_spec",
+            async {
+                registry
+                    .dispatch_any_with_state(patch, None)
+                    .await
+                    .map(|out| out.result.log_output())
+            },
+            &["Составим вместе"],
+            || assert!(!f.dir.path().join("early.txt").exists()),
+        )
+        .await;
+    assert!(
+        matches!(result, Err(FunctionCallError::RespondToModel(ref msg)) if msg.contains("Составим вместе"))
+    );
+    assert!(!f.dir.path().join("early.txt").exists());
+    assert_eq!(f.lookup().await["active_task"]["source"], "Составим вместе");
     for name in ["apply_patch", "exec_command", "external_action"] {
-        let result = registry
-            .dispatch_any_with_state(f.call(name, json!({})), None)
-            .await;
+        let result = tokio::time::timeout(
+            Duration::from_secs(2),
+            registry.dispatch_any_with_state(f.call(name, json!({})), None),
+        )
+        .await
+        .expect("must not prompt twice");
         assert!(
             matches!(result,Err(FunctionCallError::RespondToModel(ref msg)) if msg.contains("Spec approval required"))
         );
@@ -186,6 +228,96 @@ async fn blocks_dispatch_but_permits_inspection() {
             .await
             .is_err()
     );
+}
+
+#[tokio::test]
+async fn parallel_writes_ask_once_and_cancellation_blocks_retries() {
+    let f = Fixture::new().await;
+    let mut registry = ToolRegistry::default();
+    registry.add(ExecCommandHandler::default());
+    let dispatch = |id: &str| {
+        let mut call = f.call("exec_command", json!({"cmd":"echo early > early.txt"}));
+        call.call_id = id.to_string().into();
+        registry.dispatch_any_with_state(call, None)
+    };
+    let mut first = std::pin::pin!(dispatch("first"));
+    let event = tokio::select! {
+        _ = &mut first => panic!("missing interview"),
+        event = f.events.recv() => event.unwrap(),
+        _ = tokio::time::sleep(Duration::from_secs(8)) => panic!("dialog timeout"),
+    };
+    let EventMsg::RequestUserInput(request) = event.msg else {
+        panic!("expected start question")
+    };
+    assert_eq!(request.call_id, "first");
+    assert_eq!(request.questions[0].id, "begin_spec");
+    assert!(
+        tokio::time::timeout(Duration::from_secs(2), dispatch("second"))
+            .await
+            .unwrap()
+            .is_err()
+    );
+    f.session
+        .answer_question(
+            request.reply_id.unwrap(),
+            RequestUserInputResponse {
+                answers: [(
+                    "begin_spec".into(),
+                    RequestUserInputAnswer {
+                        answers: vec![CANCEL.into()],
+                    },
+                )]
+                .into(),
+            },
+        )
+        .await;
+    assert!(
+        matches!(first.await, Err(FunctionCallError::RespondToModel(msg)) if msg.contains("Cancelled"))
+    );
+    assert!(
+        tokio::time::timeout(Duration::from_secs(2), dispatch("retry"))
+            .await
+            .unwrap()
+            .is_err()
+    );
+    assert!(f.events.is_empty());
+    assert!(f.lookup().await["active_task"].is_null());
+    assert!(!f.dir.path().join("early.txt").exists());
+    assert!(!f.dir.path().join("specs").exists());
+}
+
+#[tokio::test]
+async fn inspection_plan_and_resumable_work_do_not_start_interviews() {
+    let mut f = Fixture::new().await;
+    let mut registry = ToolRegistry::default();
+    registry.add(ExecCommandHandler::default());
+    async fn blocked(f: &Fixture, registry: &ToolRegistry, cmd: &str) {
+        let call = f.call("exec_command", json!({"cmd":cmd}));
+        assert!(
+            tokio::time::timeout(
+                Duration::from_secs(2),
+                registry.dispatch_any_with_state(call, None)
+            )
+            .await
+            .unwrap()
+            .is_err()
+        );
+        assert!(f.events.is_empty());
+    }
+    blocked(&f, &registry, "git status && git diff").await;
+    blocked(&f, &registry, "cat README.md").await;
+    let args = f.approve().await;
+    f.next_turn();
+    blocked(&f, &registry, "touch early.txt").await;
+    f.run(SpecTool::Continue, args).await.unwrap();
+    require_approval(&f.turn).unwrap();
+    let mut plan = Fixture::new().await;
+    update_turn_settings_for_test(Arc::get_mut(&mut plan.turn).unwrap(), |settings| {
+        update_selected_settings_for_test(settings, |selected| {
+            selected.collaboration_mode.mode = ModeKind::Plan;
+        });
+    });
+    blocked(&plan, &registry, "touch early.txt").await;
 }
 
 #[tokio::test]
