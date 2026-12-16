@@ -6,7 +6,7 @@ license: MIT. See LICENSE.md.
 
 # Independent review
 
-Review only on request. Establish the target and any applicable spec. In chat, resolve ambiguity about the spec before reviewing. Proceed without one when unavailable or declined. Never require a new spec for a review.
+Review only on request. Keep the requested target. Use the supplied active spec automatically, or check spec_context when available in chat. Never ask the user to select or write a spec. Without one, describe observed behavior, constraints, code references and open questions for the user's review. The interactive /review host handles draft storage when requested in its output contract. Never write files directly or treat a draft as approval.
 
 Use the harness's existing fresh review session when available. Give a fresh reviewer only the target, applicable spec, usage constraints and requested focus. Leave out the author's conclusions, prior verdicts and suspected bugs unless the user specifically asks to verify them. Never start a nested reviewer or external CLI. If you have the implementation conversation, label your assessment a self-review. Do not claim independent clearance.
 

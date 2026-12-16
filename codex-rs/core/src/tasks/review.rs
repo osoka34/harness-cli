@@ -13,6 +13,7 @@ use codex_protocol::protocol::AskForApproval;
 use codex_protocol::protocol::Event;
 use codex_protocol::protocol::EventMsg;
 use codex_protocol::protocol::ItemCompletedEvent;
+use codex_protocol::protocol::ItemStartedEvent;
 use codex_protocol::protocol::ReviewOutputEvent;
 use codex_protocol::protocol::SubAgentSource;
 use codex_protocol::review_format::format_review_findings_block;
@@ -25,6 +26,8 @@ use crate::session::TurnInput;
 use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
 use crate::state::TaskKind;
+use crate::tools::handlers::spec_workflow::review::DRAFT_INSTRUCTIONS;
+use crate::tools::handlers::spec_workflow::review::ReviewSpec;
 use codex_features::Feature;
 use codex_thread_store::PersistContext;
 use codex_user_input::ResolvedUserInput;
@@ -72,11 +75,15 @@ impl SessionTask for ReviewTask {
             }
         }
 
-        // Start sub-codex conversation and get the receiver for events.
+        let mut spec = ReviewSpec::prepare(&session, &ctx).await;
+        if let Some(context) = spec.context.take() {
+            user_input.push(ResolvedUserInput::text(context));
+        }
         let output = match start_review_conversation(
             session.clone(),
             ctx.clone(),
             user_input,
+            spec.needs_draft(),
             cancellation_token.clone(),
         )
         .await
@@ -84,8 +91,21 @@ impl SessionTask for ReviewTask {
             Some(receiver) => process_review_events(session.clone(), ctx.clone(), receiver).await,
             None => None,
         };
+        let output = if let Some(mut response) = output {
+            spec.finish(
+                &session,
+                &ctx,
+                &mut response.report,
+                response.spec_draft,
+                &cancellation_token,
+            )
+            .await;
+            Some(response.report)
+        } else {
+            None
+        };
         if !cancellation_token.is_cancelled() {
-            exit_review_mode(Arc::clone(&session), output.clone(), ctx.clone()).await;
+            exit_review_mode(session, output, ctx).await;
         }
         Ok(None)
     }
@@ -99,10 +119,20 @@ async fn start_review_conversation(
     session: Arc<Session>,
     ctx: Arc<TurnContext>,
     input: Vec<ResolvedUserInput>,
+    needs_draft: bool,
     cancellation_token: CancellationToken,
 ) -> Option<async_channel::Receiver<Event>> {
     let config = ctx.config.clone();
     let mut sub_agent_config = config.as_ref().clone();
+    // Keep write access in the parent for the checked requirements draft only.
+    if crate::tools::handlers::spec_workflow::enabled(&ctx)
+        && let Some(profile) = ctx.permission_profile().intersect_with_read_only()
+    {
+        sub_agent_config
+            .permissions
+            .set_permission_profile(profile)
+            .ok()?;
+    }
     // Carry over review-only feature restrictions so the delegate cannot
     // re-enable blocked tools (web search, collab tools, view image).
     if let Err(err) = sub_agent_config
@@ -115,7 +145,11 @@ async fn start_review_conversation(
     let _ = sub_agent_config.features.disable(Feature::MultiAgentV2);
 
     // Set explicit review rubric for the sub-agent
-    sub_agent_config.base_instructions = Some(crate::REVIEW_PROMPT.to_string());
+    let mut rubric = crate::REVIEW_PROMPT.to_string();
+    if needs_draft {
+        rubric.push_str(DRAFT_INSTRUCTIONS);
+    }
+    sub_agent_config.base_instructions = Some(rubric);
     sub_agent_config.base_instructions_provenance = Some(BaseInstructionsProvenance::Custom);
     sub_agent_config.permissions.approval_policy = Constrained::allow_only(AskForApproval::Never);
 
@@ -141,11 +175,32 @@ async fn start_review_conversation(
         .map(|(_session, io)| io.rx_event)
 }
 
+// Keep the private draft out of the public review protocol. A malformed draft
+// must not discard a valid report.
+struct ReviewResponse {
+    report: ReviewOutputEvent,
+    spec_draft: serde_json::Value,
+}
+
+impl ReviewResponse {
+    fn parse(text: &str) -> Option<Self> {
+        // Flattening the report through serde's intermediate representation
+        // loses decimal confidence scores with serde_json's arbitrary_precision.
+        let mut value: serde_json::Value = serde_json::from_str(text).ok()?;
+        let spec_draft = value
+            .as_object_mut()?
+            .remove("spec_draft")
+            .unwrap_or_default();
+        let report = serde_json::from_value(value).ok()?;
+        Some(Self { report, spec_draft })
+    }
+}
+
 async fn process_review_events(
     session: Arc<Session>,
     ctx: Arc<TurnContext>,
     receiver: async_channel::Receiver<Event>,
-) -> Option<ReviewOutputEvent> {
+) -> Option<ReviewResponse> {
     let mut prev_agent_message: Option<Event> = None;
     while let Ok(event) = receiver.recv().await {
         match event.clone().msg {
@@ -155,10 +210,12 @@ async fn process_review_events(
                 }
                 prev_agent_message = Some(event);
             }
-            // Suppress ItemCompleted only for assistant messages: forwarding it
-            // would trigger legacy AgentMessage via as_legacy_events(), which this
-            // review flow intentionally hides in favor of structured output.
-            EventMsg::ItemCompleted(ItemCompletedEvent {
+            // A non-streamed response can contain the final JSON even at item start.
+            EventMsg::ItemStarted(ItemStartedEvent {
+                item: TurnItem::AgentMessage(_),
+                ..
+            })
+            | EventMsg::ItemCompleted(ItemCompletedEvent {
                 item: TurnItem::AgentMessage(_),
                 ..
             })
@@ -189,21 +246,34 @@ async fn process_review_events(
 /// Otherwise, attempt to extract the first JSON object substring and parse it.
 /// If parsing still fails, return a structured fallback carrying the plain text
 /// in `overall_explanation`.
-fn parse_review_output_event(text: &str) -> ReviewOutputEvent {
-    if let Ok(ev) = serde_json::from_str::<ReviewOutputEvent>(text) {
+fn parse_review_output_event(text: &str) -> ReviewResponse {
+    if let Some(ev) = ReviewResponse::parse(text) {
         return ev;
     }
     if let (Some(start), Some(end)) = (text.find('{'), text.rfind('}'))
         && start < end
         && let Some(slice) = text.get(start..=end)
-        && let Ok(ev) = serde_json::from_str::<ReviewOutputEvent>(slice)
+        && let Some(ev) = ReviewResponse::parse(slice)
     {
         return ev;
     }
-    ReviewOutputEvent {
-        overall_explanation: text.to_string(),
-        ..Default::default()
+    ReviewResponse {
+        report: ReviewOutputEvent {
+            overall_explanation: text.to_string(),
+            ..Default::default()
+        },
+        spec_draft: serde_json::Value::Null,
     }
+}
+
+#[test]
+fn review_extracts_the_draft_without_losing_decimal_scores() {
+    let response = parse_review_output_event(
+        r#"{"findings":[],"overall_correctness":"patch is correct","overall_explanation":"ok","overall_confidence_score":0.9,"spec_draft":{"component":"export","requirements":"CSV"}}"#,
+    );
+    assert_eq!(response.report.overall_explanation, "ok");
+    assert_eq!(response.report.overall_confidence_score, 0.9);
+    assert_eq!(response.spec_draft["requirements"], "CSV");
 }
 
 /// Emits ExitedReviewMode item lifecycle with optional ReviewOutput,

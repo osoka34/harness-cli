@@ -4,6 +4,8 @@
 mod memory;
 #[path = "spec_repository.rs"]
 mod repository;
+#[path = "spec_review.rs"]
+pub(crate) mod review;
 
 use crate::function_tool::FunctionCallError;
 use crate::session::turn_context::TurnContext;
@@ -70,7 +72,7 @@ struct Begin {
     new_task: bool,
 }
 
-fn enabled(turn: &TurnContext) -> bool {
+pub(crate) fn enabled(turn: &TurnContext) -> bool {
     matches!(turn.session_source, SessionSource::Cli)
         && turn.config.include_collaboration_mode_instructions
         && !turn.root_capabilities_restricted
@@ -637,7 +639,7 @@ async fn ask(
     Ok(answers.join("\n"))
 }
 
-#[derive(Clone, Deserialize, serde::Serialize)]
+#[derive(Clone, Default, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct Proposal {
     feature: String,

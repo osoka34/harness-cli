@@ -55,7 +55,9 @@
 10. [Системный скилл independent-review](../../codex-rs/skills/src/assets/samples/independent-review/SKILL.md)
     и [штатный промпт ревью](../../codex-rs/prompts/src/review_request.rs) используют
     [общие критерии](../../codex-rs/skills/src/assets/samples/independent-review/references/review.md).
-    Скилл входит в сборку. Выбор спеки в интерфейсе перед `review/start` остаётся отдельной задачей.
+    Скилл входит в сборку. В интерактивном CLI ревью автоматически получает активную спеку.
+    При её отсутствии ревьюер описывает поведение по коду, а харнесс сохраняет
+    новый `requirements.md` для просмотра. Подробности в [D008](decisions.md#d008-спека-для-ревью).
 
 Следующий шаг — проверить предложения с живой моделью на примере экспорта CSV.
 Смысл нового сообщения определяет модель. CLI проверяет принадлежность указанной
@@ -74,7 +76,7 @@
 | --- | --- |
 | `tui/src/chatwidget/spec_workflow.rs` (+), `tui/src/chatwidget.rs` | Хранить состояние диалога по задаче, исходный ввод, путь, редакцию черновика и ожидаемый ответ. Показывать выбор источника спеки. |
 | `tui/src/chatwidget/input_submission.rs`, `input_flow.rs` в той же папке | Различать новый ввод, ответ, очередь и продолжение. При отмене восстановить ввод. Не отправлять задачу дважды. |
-| `tui/src/app/thread_routing.rs`, `tui/src/chatwidget/review_popups.rs` | До `review/start` предложить выбрать спеку или проверить без неё. Сохранить исходный `ReviewTarget`, включая ветку и SHA. |
+| `core/src/tasks/review.rs`, `core/src/tools/handlers/spec_review.rs` | Сохранить исходный `ReviewTarget`, включая ветку и SHA. Передать активную спеку отдельно от цели. Без активной спеки принять черновик вместе с отчётом и сохранить его без перезаписи файлов. |
 | `tui/src/chatwidget/streaming.rs`, `turn_runtime.rs`, `plan_implementation.rs` | Переиспользовать готовый Markdown и окно подтверждения. Привязать подтверждение к конкретной версии, исключить обход через запуск в новом чате. |
 | `tui/src/app/session_lifecycle.rs`, `core/src/session/approved_plan.rs` | При переносе согласованной задачи в чистую сессию передать ссылку и редакцию. Проверить доступность файла. |
 
@@ -108,16 +110,16 @@
 ## Группа 3. Протокол и восстановление
 
 Для будущего явного выбора задачи в TUI предлагается опциональное поле `specWorkflow` в `turn/start`
-с ID задачи, действием и редакцией. Для `review/start` передавать выбранный контекст
-проверки отдельно от цели ревью. Текст документа считать пользовательскими данными.
+с ID задачи, действием и редакцией. Контракт `review/start` остаётся прежним.
+Активную спеку определяет core. Текст документа считать пользовательскими данными.
 Команда подтверждения из документа или ответа модели не меняет состояние.
 
 - Подготовка запросов — `tui/src/app_server_session.rs` и
   `tui/src/app_server_session/user_message_submission.rs`.
-- Контракты — `app-server-protocol/src/protocol/v2/turn.rs`, соседний `review.rs`
+- Контракты — `app-server-protocol/src/protocol/v2/turn.rs`
   и `protocol/src/turn_input.rs`. Обновить места создания структур и схемы.
-- Обработка — `app-server/src/request_processors/turn_processor.rs` и
-  `prompts/src/review_request.rs`. Клиенты без новых полей работают по старому контракту.
+- Обработка — `app-server/src/request_processors/turn_processor.rs`.
+  Клиенты без новых полей работают по старому контракту.
 
 ## Группа 4. Хранение и проверка
 

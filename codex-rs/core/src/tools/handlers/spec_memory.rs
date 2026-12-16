@@ -136,11 +136,20 @@ impl Task {
         });
     }
 
-    fn feature(&self) -> Option<&str> {
+    pub(super) fn feature(&self) -> Option<&str> {
         match &self.state {
             State::Interview { .. } => None,
             State::Revision { proposal, .. } => Some(&proposal.feature),
             State::Approved(approval) => Some(&approval.feature),
+        }
+    }
+
+    // Keep the author's conversation, feedback and approval token out of the reviewer.
+    pub(super) fn review_requirements(&self) -> Option<&str> {
+        match &self.state {
+            State::Interview { .. } => None,
+            State::Revision { proposal, .. } => proposal.requirements.as_deref(),
+            State::Approved(approval) => Some(&approval.requirements),
         }
     }
 

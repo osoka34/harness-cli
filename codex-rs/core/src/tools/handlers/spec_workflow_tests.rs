@@ -1078,3 +1078,103 @@ async fn existing_repository_specs_take_precedence_and_denied_writes_skip_approv
     assert!(!f.dir.path().join("sub/specs").exists());
     assert_eq!(f.lookup().await["active_task"]["stage"], "draft");
 }
+
+fn review_report() -> codex_protocol::protocol::ReviewOutputEvent {
+    codex_protocol::protocol::ReviewOutputEvent {
+        overall_correctness: "patch is correct".into(),
+        overall_explanation: "Review result".into(),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn review_saves_only_a_draft_and_reuses_it_without_granting_edit_access() {
+    let mut f = Fixture::new().await;
+    let spec = review::ReviewSpec::prepare(&f.session, &f.turn).await;
+    assert!(spec.needs_draft());
+    let mut report = review_report();
+    let draft = json!({"component":"order-export","requirements":"# Export\nOnly marked orders are exported."});
+    spec.finish(
+        &f.session,
+        &f.turn,
+        &mut report,
+        draft.clone(),
+        &Default::default(),
+    )
+    .await;
+    let ctx = f.lookup().await;
+    let feature = ctx["selected_feature"].as_str().expect("saved draft");
+    assert!(feature.ends_with("-order-export"));
+    assert_eq!(ctx["active_task"]["stage"], "draft");
+    let folder = f.dir.path().join("specs").join(feature);
+    let path = folder.join("requirements.md");
+    assert!(
+        report
+            .overall_explanation
+            .contains(&format!("{feature}/requirements.md"))
+    );
+    assert_eq!(fs::read_dir(f.dir.path().join("specs")).unwrap().count(), 1);
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.contains("не согласованы"));
+    assert!(text.contains("Only marked orders"));
+    assert!(require_approval(&f.turn).is_err());
+    fs::write(&path, "manual revision").unwrap();
+    f.next_turn();
+    let next = review::ReviewSpec::prepare(&f.session, &f.turn).await;
+    assert!(!next.needs_draft());
+    assert!(next.context.as_ref().unwrap().contains(feature));
+    next.finish(&f.session, &f.turn, &mut report, draft, &Default::default())
+        .await;
+    assert_eq!(fs::read_to_string(path).unwrap(), "manual revision");
+    assert!(require_approval(&f.turn).is_err());
+}
+
+#[tokio::test]
+async fn review_uses_the_approved_spec_without_author_history_or_new_files() {
+    let mut f = Fixture::new().await;
+    let args = f.approve().await;
+    f.next_turn();
+    let spec = review::ReviewSpec::prepare(&f.session, &f.turn).await;
+    assert!(!spec.needs_draft());
+    let context = spec.context.unwrap();
+    assert!(context.contains("2026-12-15-readme"));
+    assert!(context.contains("# Requirements"));
+    assert!(!context.contains(args["task_id"].as_str().unwrap()));
+    assert!(require_approval(&f.turn).is_err());
+    f.run(SpecTool::Continue, args).await.unwrap();
+}
+
+#[tokio::test]
+async fn review_does_not_replace_a_file_or_save_unverified_content() {
+    let f = Fixture::new().await;
+    let root = f.dir.path().join("specs");
+    let draft = json!({"component":"login","requirements":"Observed behavior"});
+    for (body, verdict) in [
+        (draft.clone(), "review incomplete"),
+        (
+            json!({"component":"../unsafe","requirements":"bad path"}),
+            "patch is correct",
+        ),
+        (Value::Null, "patch is correct"),
+    ] {
+        let mut report = review_report();
+        report.overall_correctness = verdict.into();
+        let spec = review::ReviewSpec::prepare(&f.session, &f.turn).await;
+        spec.finish(&f.session, &f.turn, &mut report, body, &Default::default())
+            .await;
+        assert!(report.overall_explanation.starts_with("Review result"));
+        assert!(!root.exists());
+    }
+    let spec = review::ReviewSpec::prepare(&f.session, &f.turn).await;
+    let folder = root.join(format!("{}-login", f.turn.current_date.as_deref().unwrap()));
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("requirements.md");
+    fs::write(&path, "user text").unwrap();
+    let mut report = review_report();
+    spec.finish(&f.session, &f.turn, &mut report, draft, &Default::default())
+        .await;
+    assert!(report.overall_explanation.contains("не сохранён"));
+    assert_eq!(fs::read_to_string(path).unwrap(), "user text");
+    assert!(f.lookup().await["active_task"].is_null());
+}
