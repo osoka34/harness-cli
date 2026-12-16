@@ -640,6 +640,146 @@ async fn new_chat_recovers_the_roadmap_and_plan_but_never_an_approval() {
 }
 
 #[tokio::test]
+async fn serialized_context_fits_the_model_budget_without_splicing_documents() {
+    let f = Fixture::new().await;
+    let feature = "2026-12-15-export";
+    let specs = f.dir.path().join("specs");
+    fs::create_dir_all(specs.join(feature)).unwrap();
+    for file in memory::spec_files(Some(feature)) {
+        let body = format!("{}\n{}\n{}", file.key, "案\n\"".repeat(2000), file.key);
+        fs::write(specs.join(file.path), body).unwrap();
+    }
+    let env = f.turn.initial_environments.resolve_env(None).unwrap();
+    let project = Project::resolve(env, project_root(env).await.unwrap())
+        .await
+        .unwrap();
+    let args = memory::Lookup {
+        feature: Some(feature.into()),
+        resume: false,
+    };
+    let output = memory::context(None, env, &project, &args, 10_000)
+        .await
+        .unwrap();
+    assert!(output.len() <= 10_000);
+    let ctx: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(ctx["documents"].as_object().unwrap().len(), 8);
+    assert_eq!(ctx["truncated"].as_array().unwrap().len(), 8);
+    for file in memory::spec_files(Some(feature)) {
+        let excerpt = ctx["documents"][&file.path].as_str().unwrap();
+        if file.empty_log.is_none() {
+            assert!(excerpt.starts_with(file.key));
+        }
+        if !matches!(file.key, "mission" | "tech_stack") {
+            assert!(excerpt.ends_with(file.key));
+        }
+    }
+}
+
+#[tokio::test]
+async fn restoring_a_folder_keeps_live_progress_but_needs_fresh_approval() {
+    let mut f = Fixture::new().await;
+    let specs = f.dir.path().join("specs");
+    let feature = "2026-12-15-export";
+    let folder = specs.join(feature);
+    fs::create_dir_all(&folder).unwrap();
+    fs::create_dir(specs.join("2026-12-16-other")).unwrap();
+    let long = format!("# Export\n{}\nNext step — CSV headers", "案".repeat(2200));
+    fs::write(folder.join("requirements.md"), "Export checked rows").unwrap();
+    fs::write(
+        folder.join("decisions.md"),
+        format!("{long}\nD003 — user choice"),
+    )
+    .unwrap();
+    fs::write(specs.join("roadmap.md"), &long).unwrap();
+    fs::write(folder.join("plan.md"), &long).unwrap();
+    fs::write(folder.join("validation.md"), &long).unwrap();
+    assert!(f.lookup().await["selected_feature"].is_null());
+    let select = json!({"feature":feature, "resume":true});
+    let result = f.run(SpecTool::Context, select.clone()).await.unwrap();
+    let ctx: Value = serde_json::from_str(&result).unwrap();
+    let task = &ctx["active_task"];
+    assert_eq!(task["stage"], "restored");
+    assert_eq!(task["feature"], feature);
+    assert_eq!(
+        ctx["missing"],
+        json!(["mission", "tech_stack", "project_decisions"])
+    );
+    for path in [
+        "roadmap.md",
+        "2026-12-15-export/plan.md",
+        "2026-12-15-export/validation.md",
+    ] {
+        let body = ctx["documents"][path].as_str().unwrap();
+        assert!(body.starts_with("# Export"));
+        assert!(body.ends_with("CSV headers"));
+        assert!(ctx["truncated"].as_array().unwrap().contains(&json!(path)));
+    }
+    assert!(
+        ctx["documents"]["2026-12-15-export/decisions.md"]
+            .as_str()
+            .unwrap()
+            .ends_with("D003 — user choice")
+    );
+    fs::write(folder.join("plan.md"), "Manual update").unwrap();
+    f.next_turn();
+    let lookup = f.lookup().await;
+    assert_eq!(lookup["active_task"], *task);
+    assert_eq!(lookup["selected_feature"], feature);
+    assert_eq!(
+        lookup["documents"]["2026-12-15-export/plan.md"],
+        "Manual update"
+    );
+    let review = review::ReviewSpec::prepare(&f.session, &f.turn).await;
+    assert!(!review.needs_draft());
+    assert!(review.context.unwrap().contains("Export checked rows"));
+    let args = json!({"feature":feature,"task_id":task["task_id"]});
+    assert!(f.run(SpecTool::Continue, args).await.is_err());
+    assert!(f.run(SpecTool::Begin, json!({})).await.is_err());
+    assert!(require_approval(&f.turn).is_err());
+    assert!(f.events.is_empty());
+    assert!(!specs.join("mission.md").exists());
+    let proposal = json!({"feature":feature,"summary":"Finish CSV","mission":"# Mission","tech_stack":"# Stack"});
+    f.dialog(SpecTool::Submit, proposal, &[APPROVE], || {})
+        .await
+        .unwrap();
+    assert_eq!(f.lookup().await["active_task"]["task_id"], task["task_id"]);
+    assert_eq!(
+        fs::read_to_string(folder.join("plan.md")).unwrap(),
+        "Manual update"
+    );
+    require_approval(&f.turn).unwrap();
+    assert!(f.run(SpecTool::Context, select).await.is_err());
+    assert_eq!(f.lookup().await["active_task"]["stage"], "approved");
+}
+
+#[tokio::test]
+async fn restore_requires_an_explicit_saved_spec_and_does_not_replace_an_interview() {
+    let f = Fixture::new().await;
+    let feature = "2026-12-15-export";
+    let folder = f.dir.path().join("specs").join(feature);
+    let select = json!({"feature":feature,"resume":true});
+    assert!(f.run(SpecTool::Context, select.clone()).await.is_err());
+    fs::create_dir_all(&folder).unwrap();
+    assert!(f.run(SpecTool::Context, select.clone()).await.is_err());
+    fs::write(folder.join("requirements.md"), "  \n").unwrap();
+    assert!(f.run(SpecTool::Context, select.clone()).await.is_err());
+    fs::write(folder.join("requirements.md"), "Export").unwrap();
+    assert!(
+        f.run(SpecTool::Context, json!({"resume":true}))
+            .await
+            .is_err()
+    );
+    assert!(f.lookup().await["active_task"].is_null());
+    f.dialog(SpecTool::Begin, json!({}), &["Напишу сам"], || {})
+        .await
+        .unwrap();
+    let task = f.lookup().await["active_task"].clone();
+    assert!(f.run(SpecTool::Context, select).await.is_err());
+    assert_eq!(f.lookup().await["active_task"], task);
+    assert!(require_approval(&f.turn).is_err());
+}
+
+#[tokio::test]
 async fn change_of_project_blocks_continuation_even_with_identical_files() {
     let mut f = Fixture::new().await;
     let args = f.approve().await;
@@ -1124,6 +1264,7 @@ async fn review_saves_only_a_draft_and_reuses_it_without_granting_edit_access() 
     let next = review::ReviewSpec::prepare(&f.session, &f.turn).await;
     assert!(!next.needs_draft());
     assert!(next.context.as_ref().unwrap().contains(feature));
+    assert!(next.context.as_ref().unwrap().contains("manual revision"));
     next.finish(&f.session, &f.turn, &mut report, draft, &Default::default())
         .await;
     assert_eq!(fs::read_to_string(path).unwrap(), "manual revision");

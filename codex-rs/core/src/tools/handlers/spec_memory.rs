@@ -92,6 +92,11 @@ pub(super) enum State {
     Interview {
         source: String,
     },
+    // A folder selected for follow-up in this chat. Keep its contents on disk
+    // so the next lookup sees manual edits. This state never owns a grant.
+    Restored {
+        feature: String,
+    },
     Revision {
         proposal: Box<Proposal>,
         feedback: String,
@@ -139,6 +144,7 @@ impl Task {
     pub(super) fn feature(&self) -> Option<&str> {
         match &self.state {
             State::Interview { .. } => None,
+            State::Restored { feature } => Some(feature),
             State::Revision { proposal, .. } => Some(&proposal.feature),
             State::Approved(approval) => Some(&approval.feature),
         }
@@ -147,16 +153,20 @@ impl Task {
     // Keep the author's conversation, feedback and approval token out of the reviewer.
     pub(super) fn review_requirements(&self) -> Option<&str> {
         match &self.state {
-            State::Interview { .. } => None,
+            State::Interview { .. } | State::Restored { .. } => None,
             State::Revision { proposal, .. } => proposal.requirements.as_deref(),
             State::Approved(approval) => Some(&approval.requirements),
         }
     }
 
-    fn description(&self) -> serde_json::Value {
+    fn description(&self, limit: usize) -> serde_json::Value {
+        let limit = limit.min(4000);
         match &self.state {
             State::Interview { source } => {
                 json!({"task_id": self.id, "stage":"interview", "source":source})
+            }
+            State::Restored { feature } => {
+                json!({"task_id":self.id, "stage":"restored", "feature":feature})
             }
             State::Revision { proposal, feedback } => {
                 let mut draft = json!(proposal);
@@ -164,17 +174,17 @@ impl Task {
                 if let Some(fields) = draft.as_object_mut() {
                     for field in fields.values_mut() {
                         if let serde_json::Value::String(text) = field
-                            && text.len() > 4000
+                            && text.len() > limit
                         {
-                            text.truncate(text.floor_char_boundary(4000));
+                            text.truncate(text.floor_char_boundary(limit));
                             text.push_str("…");
                         }
                     }
                 }
-                json!({"task_id":self.id, "stage":"draft", "feature":proposal.feature, "draft":draft, "feedback":feedback})
+                json!({"task_id":self.id, "stage":"draft", "feature":proposal.feature, "draft":draft, "feedback":excerpt("feedback", feedback, limit)})
             }
             State::Approved(approval) => {
-                json!({"task_id": self.id, "stage":"approved", "feature":approval.feature, "summary":approval.summary})
+                json!({"task_id": self.id, "stage":"approved", "feature":approval.feature, "summary":excerpt("summary", &approval.summary, limit)})
             }
         }
     }
@@ -336,7 +346,9 @@ pub(super) fn spec_files(feature: Option<&str>) -> impl Iterator<Item = SpecFile
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Lookup {
-    feature: Option<String>,
+    pub(super) feature: Option<String>,
+    #[serde(default)]
+    pub(super) resume: bool,
 }
 
 // Optimistic version only. The dialog and the executor still check the actual contents.
@@ -348,7 +360,8 @@ pub(super) async fn context(
     active: Option<&Task>,
     env: &TurnEnvironment,
     project: &Project,
-    args: Lookup,
+    args: &Lookup,
+    budget: usize,
 ) -> Result<String, FunctionCallError> {
     if args
         .feature
@@ -357,10 +370,10 @@ pub(super) async fn context(
     {
         return Err(error("Invalid feature folder"));
     }
-    match read_context(active, env, project, args).await {
+    match read_context(active, env, project, args, budget).await {
         // A failed destination (e.g. specs is a file) must not hide the live draft.
         Err(err) if matches!(active.map(|t| &t.state), Some(State::Revision { .. })) => Ok(
-            json!({"active_task":active.map(Task::description), "specs_dir":project.specs_dir.inferred_native_path_string(), "documents_error":err.to_string()})
+            json!({"active_task":active.map(|task| task.description(budget / 20)), "specs_dir":project.specs_dir.inferred_native_path_string(), "documents_error":err.to_string()})
                 .to_string(),
         ),
         result => result,
@@ -371,7 +384,8 @@ async fn read_context(
     active: Option<&Task>,
     env: &TurnEnvironment,
     project: &Project,
-    args: Lookup,
+    args: &Lookup,
+    budget: usize,
 ) -> Result<String, FunctionCallError> {
     let base = &project.specs_dir;
     let fs = env.environment().get_filesystem();
@@ -399,45 +413,102 @@ async fn read_context(
         Err(e) => return Err(error(e)),
     };
     folders.sort_unstable_by(|a, b| b.cmp(a));
+    if args.resume
+        && !args
+            .feature
+            .as_ref()
+            .is_some_and(|name| folders.contains(name))
+    {
+        return Err(error(
+            "Choose an existing feature folder from spec_context.",
+        ));
+    }
     let selected = args
         .feature
         .as_deref()
         .or_else(|| active.and_then(Task::feature))
         .or_else(|| (active.is_none() && folders.len() == 1).then(|| folders[0].as_str()));
-    let mut documents = serde_json::Map::new();
-    let mut truncated = Vec::new();
+    let mut files = Vec::new();
+    let mut missing = Vec::new();
     let mut version = None;
     for file in spec_files(selected) {
         let name = file.path;
         let path = base.join_descendant(&name).map_err(error)?;
         let text = read_doc(env, &path).await.map_err(error)?;
         if file.key == "requirements" {
+            if args.resume
+                && !text.as_deref().is_some_and(|body| {
+                    !body.trim().is_empty() && body.len() <= MAX_DOC_BYTES && !body.contains('\0')
+                })
+            {
+                return Err(error("Cannot resume without a valid requirements.md."));
+            }
             version = text.as_deref().map(requirements_version);
         }
-        let excerpt = text.map(|text| {
-            let end = text.floor_char_boundary(6000);
-            if end < text.len() {
-                truncated.push(name.clone());
-                // Logs are chronological. Prefer recent decisions and superseding entries.
-                if file.empty_log.is_some() {
-                    let start = text.ceil_char_boundary(text.len() - 6000);
-                    return text[start..].to_owned();
-                }
-            }
-            text[..end].to_owned()
-        });
-        documents.insert(name, json!(excerpt));
+        if text.is_none() {
+            missing.push(file.key);
+        }
+        files.push((name, text));
     }
-    Ok(json!({
-        "active_task":active.map(Task::description),
-        "project_root":project.root.inferred_native_path_string(),
-        "specs_dir":base.inferred_native_path_string(),
-        "selected_feature":selected,
-        "requirements_version":version,
-        "folders":folders.iter().take(100).collect::<Vec<_>>(),
-        "total_folders":folders.len(),
-        "documents":documents,
-        "truncated":truncated,
-    })
-    .to_string())
+
+    // History truncation slices the serialized payload. Fit the complete JSON
+    // first so it cannot splice one document into another or lose the task ID.
+    let mut limit = 6000;
+    let mut count = folders.len().min(100);
+    loop {
+        let mut documents = serde_json::Map::new();
+        let mut truncated = Vec::new();
+        for (name, body) in &files {
+            let text = body.as_deref().map(|text| {
+                if text.len() > limit {
+                    truncated.push(name);
+                }
+                excerpt(name, text, limit)
+            });
+            documents.insert(name.clone(), json!(text));
+        }
+        let output = json!({
+            "active_task":active.map(|task| task.description(limit)),
+            "project_root":project.root.inferred_native_path_string(),
+            "specs_dir":base.inferred_native_path_string(),
+            "selected_feature":selected,
+            "requirements_version":version,
+            "folders":&folders[..count],
+            "total_folders":folders.len(),
+            "documents":documents,
+            "missing":missing,
+            "truncated":truncated,
+        })
+        .to_string();
+        if output.len() <= budget {
+            return Ok(output);
+        }
+        if limit < 128 {
+            return Err(error(
+                "Spec context exceeds the tool output budget. Read individual files with inspect_project.",
+            ));
+        }
+        limit /= 2;
+        if count > 10 && folders[..count].iter().map(String::len).sum::<usize>() > budget / 4 {
+            count /= 2;
+        }
+    }
+}
+
+fn excerpt(name: &str, text: &str, limit: usize) -> String {
+    if text.len() <= limit {
+        return text.to_owned();
+    }
+    let file = name.rsplit('/').next().unwrap_or(name);
+    match file {
+        // Decisions are chronological, with superseding entries at the end.
+        "decisions.md" => text[text.ceil_char_boundary(text.len() - limit)..].to_owned(),
+        // Keep both the scope and the latest progress or next check.
+        "roadmap.md" | "plan.md" | "validation.md" | "requirements.md" => {
+            let head = text.floor_char_boundary(limit / 2);
+            let tail = text.ceil_char_boundary(text.len() - limit / 2);
+            format!("{}\n…\n{}", &text[..head], &text[tail..])
+        }
+        _ => format!("{}…", &text[..text.floor_char_boundary(limit)]),
+    }
 }

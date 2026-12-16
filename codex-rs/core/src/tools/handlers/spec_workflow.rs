@@ -35,6 +35,7 @@ use codex_exec_server::ReadFileOptions;
 use codex_protocol::config_types::ModeKind;
 use codex_protocol::parse_command::ParsedCommand;
 use codex_protocol::protocol::SessionSource;
+use codex_protocol::protocol::TruncationPolicy;
 use codex_protocol::request_user_input::RequestUserInputArgs;
 use codex_protocol::request_user_input::RequestUserInputQuestion;
 use codex_protocol::request_user_input::RequestUserInputQuestionOption;
@@ -328,11 +329,17 @@ impl ToolExecutor<ToolInvocation> for SpecTool {
                 &["operation"],
             ),
             Self::Context => (
-                "Read the live task, saved spec folders, roadmap and document excerpts, including both decision logs (newest entries first in priority). Use before continuing work or when restoring a chat. Never grants permission.",
-                &[(
-                    "feature",
-                    "Optional YYYY-MM-DD-kebab-case folder to read. Defaults to the active or only feature.",
-                )],
+                "Read the live task, saved folders, roadmap, progress and recent decisions. Read truncated documents with inspect_project. Missing fields are listed for submit_spec. A restored folder needs submit_spec before edits. Never grants permission.",
+                &[
+                    (
+                        "feature",
+                        "Optional YYYY-MM-DD-kebab-case folder to read. Defaults to the active or only feature.",
+                    ),
+                    (
+                        "resume",
+                        "Set true with an explicit feature only when resuming that saved task in a fresh chat. Omit for inspection, Plan or review. Never replaces an active task.",
+                    ),
+                ],
                 &[],
             ),
             Self::Continue => (
@@ -407,7 +414,7 @@ impl ToolExecutor<ToolInvocation> for SpecTool {
                                 repository::OPERATIONS.into_iter().map(Into::into).collect(),
                                 description,
                             )
-                        } else if *key == "new_task" {
+                        } else if matches!(*key, "new_task" | "resume") {
                             JsonSchema::boolean(description)
                         } else {
                             JsonSchema::string(description)
@@ -494,12 +501,41 @@ impl SpecTool {
             .map_err(|_| error("Another spec operation is in progress"))?;
         let root = project_root(env).await.map_err(error)?;
         let project = Project::resolve(env, root).await.map_err(error)?;
+        let lookup = matches!(self, Self::Context)
+            .then(|| parse_arguments::<memory::Lookup>(arguments))
+            .transpose()?;
+        let budget =
+            TruncationPolicy::from(call.step_context.settings.model_info.truncation_policy)
+                .byte_budget();
+        if let Some(args) = lookup.as_ref().filter(|args| args.resume) {
+            if active.is_some() {
+                return Err(error(
+                    "A task is already active. Read spec_context without resume.",
+                ));
+            }
+            if call.turn.mode() == ModeKind::Plan
+                || call.turn.extension_data.get::<Cancelled>().is_some()
+                || call.cancellation_token.is_cancelled()
+            {
+                return Err(error("Only read-only lookup is available. Omit resume."));
+            }
+            let feature = args.feature.clone().ok_or_else(|| {
+                error("Specify the exact feature to resume. Clarify ambiguous requests first.")
+            })?;
+            let task = Task::new(project.clone(), State::Restored { feature });
+            // Validate the entire lookup before remembering the selection.
+            let result = memory::context(Some(&task), env, &project, args, budget).await?;
+            if call.cancellation_token.is_cancelled() {
+                return Err(error("Cancelled. The saved task was not selected."));
+            }
+            *active = Some(task);
+            return Ok(result);
+        }
         if active.as_ref().is_some_and(|task| !project.matches(task)) {
             *active = None;
         }
-        if matches!(self, Self::Context) {
-            return memory::context(active.as_ref(), env, &project, parse_arguments(arguments)?)
-                .await;
+        if let Some(args) = lookup {
+            return memory::context(active.as_ref(), env, &project, &args, budget).await;
         }
         if call.turn.extension_data.get::<Cancelled>().is_some()
             || call.cancellation_token.is_cancelled()
@@ -546,6 +582,9 @@ impl SpecTool {
                 if let Some(previous) = previous {
                     match previous.state {
                         State::Interview { .. } => task.id = previous.id,
+                        State::Restored { feature } if feature == proposal.feature => {
+                            task.id = previous.id
+                        }
                         State::Revision {
                             proposal: prior, ..
                         } if prior.feature == proposal.feature => task.id = previous.id,

@@ -64,7 +64,13 @@ impl ReviewSpec {
             && let Some(feature) = task.feature()
         {
             let folder = project.specs_dir.join_descendant(feature)?;
-            let requirements = task.review_requirements();
+            // Restored folders and review drafts deliberately have no cached body.
+            let saved = if task.review_requirements().is_none() {
+                read_doc(env, &folder.join_descendant("requirements.md")?).await?
+            } else {
+                None
+            };
+            let requirements = task.review_requirements().or(saved.as_deref());
             let context = json!({
                 "folder": folder.inferred_native_path_string(),
                 "approved": matches!(task.state, State::Approved(_)),
