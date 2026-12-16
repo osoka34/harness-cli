@@ -5,8 +5,12 @@ use codex_utils_absolute_path::AbsolutePathBuf;
 use codex_utils_template::Template;
 use std::sync::LazyLock;
 
-/// Review thread system prompt.
-pub const REVIEW_PROMPT: &str = include_str!("../templates/review/rubric.md");
+/// Share the skill's criteria with fresh review threads, without requiring skill discovery.
+pub const REVIEW_PROMPT: &str = concat!(
+    include_str!("../../skills/src/assets/samples/independent-review/references/review.md"),
+    "\n",
+    include_str!("../templates/review/rubric.md"),
+);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ResolvedReviewRequest {

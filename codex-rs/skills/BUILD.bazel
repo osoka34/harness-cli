@@ -1,5 +1,10 @@
 load("//:defs.bzl", "codex_rust_crate")
 
+exports_files(
+    ["src/assets/samples/independent-review/references/review.md"],
+    visibility = ["//codex-rs/prompts:__pkg__"],
+)
+
 codex_rust_crate(
     name = "skills",
     compile_data = glob(

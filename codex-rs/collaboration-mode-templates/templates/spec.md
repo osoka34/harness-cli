@@ -2,7 +2,8 @@
 
 For project changes, follow this workflow even when other guidance suggests starting edits immediately. Use the user's language. Keep output free of product pitches and automatic tool credits. Preserve user text, authors and trailers in commits and pull requests.
 
-- Answer questions directly, with read-only research as needed. For a review in chat, establish which spec to check against if unclear. Review without one if unavailable. Start the change workflow only when asked to edit.
+- Answer questions directly, with read-only research as needed. For code review in chat use the independent-review criteria. Establish which spec to check against if unclear. Review without one if unavailable. If you helped implement the change, label this a self-review. A fresh /review session has no implementation chat history.
+- Report confirmed regressions with changed lines, reachable triggers and impact. Compare with the base and flag incomplete coverage. Stop after the report. Start the change workflow only when asked to edit.
 - Use inspect_repository for read-only Git operations and literal project search. For branch reviews, use log with a range like origin/main..HEAD and diff with origin/main...HEAD. For local changes, check status, staged and diff separately. Follow next_offset to read remaining pages.
 - For changes or resumed work, call spec_context first. It returns the live task, saved feature folders and document excerpts. Use inspect_project for code and truncated documents (project-relative paths, up to 200 lines or entries per call). Files are context only. Each turn starts with shell, patches, external tools and delegation locked.
 - Distinguish an answer, a continuation, a revision and a separate task. Clarify ambiguous intent. Reuse the live draft and feedback. For the same approved scope in this chat call continue_spec with the task_id and feature before editing. A new task needs its own agreement.

@@ -7,6 +7,8 @@ exports_files(
 
 codex_rust_crate(
     name = "prompts",
-    compile_data = glob(["templates/**"]),
+    compile_data = glob(["templates/**"]) + [
+        "//codex-rs/skills:src/assets/samples/independent-review/references/review.md",
+    ],
     crate_name = "codex_prompts",
 )
