@@ -91,22 +91,7 @@ impl Fixture {
     ) -> Result<String, FunctionCallError> {
         let name = tool.name();
         let call = self.call(name, args);
-        self.answer_dialog(
-            name,
-            async move { tool.run(call).await.map(|out| out.log_output()) },
-            answers,
-            while_open,
-        )
-        .await
-    }
-
-    async fn answer_dialog(
-        &self,
-        name: &str,
-        operation: impl Future<Output = Result<String, FunctionCallError>>,
-        answers: &[&str],
-        while_open: impl FnOnce(),
-    ) -> Result<String, FunctionCallError> {
+        let operation = async move { tool.run(call).await.map(|out| out.log_output()) };
         tokio::pin!(operation);
         let event = tokio::select! {
             result = &mut operation => panic!("missing dialog: {result:?}"),
@@ -119,6 +104,11 @@ impl Fixture {
         assert!(request.is_blocking);
         assert!(request.auto_resolution_ms.is_none());
         assert_eq!(request.questions[0].id, name);
+        assert!(
+            !request.questions[0]
+                .question
+                .contains("2026-12-15-readme/plan.md")
+        );
         assert_ne!(
             request.questions[0].options.as_ref().unwrap()[0].label,
             APPROVE
@@ -186,24 +176,19 @@ async fn blocks_dispatch_but_permits_inspection() {
     patch.payload = ToolPayload::Custom {
         input: "*** Begin Patch\n*** Add File: early.txt\n+early\n*** End Patch".into(),
     };
-    let result = f
-        .answer_dialog(
-            "begin_spec",
-            async {
-                registry
-                    .dispatch_any_with_state(patch, None)
-                    .await
-                    .map(|out| out.result.log_output())
-            },
-            &["Составим вместе"],
-            || assert!(!f.dir.path().join("early.txt").exists()),
-        )
-        .await;
+    assert!(registry.tool(&ToolName::plain("begin_spec")).is_none());
     assert!(
-        matches!(result, Err(FunctionCallError::RespondToModel(ref msg)) if msg.contains("Составим вместе"))
+        tokio::time::timeout(
+            Duration::from_secs(2),
+            registry.dispatch_any_with_state(patch, None)
+        )
+        .await
+        .unwrap()
+        .is_err()
     );
     assert!(!f.dir.path().join("early.txt").exists());
-    assert_eq!(f.lookup().await["active_task"]["source"], "Составим вместе");
+    assert!(f.lookup().await["active_task"].is_null());
+    assert!(f.events.is_empty());
     for name in ["apply_patch", "exec_command", "external_action"] {
         let result = tokio::time::timeout(
             Duration::from_secs(2),
@@ -231,7 +216,7 @@ async fn blocks_dispatch_but_permits_inspection() {
 }
 
 #[tokio::test]
-async fn parallel_writes_ask_once_and_cancellation_blocks_retries() {
+async fn parallel_writes_never_open_a_source_dialog() {
     let f = Fixture::new().await;
     let mut registry = ToolRegistry::default();
     registry.add(ExecCommandHandler::default());
@@ -240,46 +225,12 @@ async fn parallel_writes_ask_once_and_cancellation_blocks_retries() {
         call.call_id = id.to_string().into();
         registry.dispatch_any_with_state(call, None)
     };
-    let mut first = std::pin::pin!(dispatch("first"));
-    let event = tokio::select! {
-        _ = &mut first => panic!("missing interview"),
-        event = f.events.recv() => event.unwrap(),
-        _ = tokio::time::sleep(Duration::from_secs(8)) => panic!("dialog timeout"),
-    };
-    let EventMsg::RequestUserInput(request) = event.msg else {
-        panic!("expected start question")
-    };
-    assert_eq!(request.call_id, "first");
-    assert_eq!(request.questions[0].id, "begin_spec");
-    assert!(
-        tokio::time::timeout(Duration::from_secs(2), dispatch("second"))
-            .await
-            .unwrap()
-            .is_err()
-    );
-    f.session
-        .answer_question(
-            request.reply_id.unwrap(),
-            RequestUserInputResponse {
-                answers: [(
-                    "begin_spec".into(),
-                    RequestUserInputAnswer {
-                        answers: vec![CANCEL.into()],
-                    },
-                )]
-                .into(),
-            },
-        )
-        .await;
-    assert!(
-        matches!(first.await, Err(FunctionCallError::RespondToModel(msg)) if msg.contains("Cancelled"))
-    );
-    assert!(
-        tokio::time::timeout(Duration::from_secs(2), dispatch("retry"))
-            .await
-            .unwrap()
-            .is_err()
-    );
+    let (first, second) = tokio::time::timeout(Duration::from_secs(2), async {
+        tokio::join!(dispatch("first"), dispatch("second"))
+    })
+    .await
+    .unwrap();
+    assert!(first.is_err() && second.is_err());
     assert!(f.events.is_empty());
     assert!(f.lookup().await["active_task"].is_null());
     assert!(!f.dir.path().join("early.txt").exists());
@@ -324,16 +275,7 @@ async fn inspection_plan_and_resumable_work_do_not_start_interviews() {
 async fn approval_saves_eight_documents_and_fresh_chat_starts_locked() {
     let f = Fixture::new().await;
     let specs = f.dir.path().join("specs");
-    f.dialog(SpecTool::Begin, json!({}), &["Составим вместе"], || {})
-        .await
-        .unwrap();
     assert!(require_approval(&f.turn).is_err());
-    assert!(
-        SpecTool::Begin
-            .run(f.call("begin_spec", json!({})))
-            .await
-            .is_err()
-    );
     f.dialog(SpecTool::Submit, draft(), &[APPROVE], || {
         assert!(!specs.exists())
     })
@@ -354,11 +296,30 @@ async fn approval_saves_eight_documents_and_fresh_chat_starts_locked() {
     }
     let next = Fixture::new().await;
     assert!(require_approval(&next.turn).is_err());
-    let saved = json!({"feature":"2026-12-15-readme","summary":"Продолжить работу"});
-    f.dialog(SpecTool::Submit, saved, &["Уточнить"], || {})
-        .await
-        .unwrap_err();
-    assert!(require_approval(&f.turn).is_err());
+}
+
+#[tokio::test]
+async fn repeated_submission_keeps_the_same_task_and_uses_checked_continuation() {
+    let mut f = Fixture::new().await;
+    let args = f.approve().await;
+    for repeated in [
+        draft(),
+        json!({"feature":args["feature"],"summary":"Проверить ссылки"}),
+    ] {
+        f.next_turn();
+        let result =
+            tokio::time::timeout(Duration::from_secs(2), f.run(SpecTool::Submit, repeated))
+                .await
+                .expect("duplicate approval dialog");
+        assert!(
+            matches!(result,Err(FunctionCallError::RespondToModel(msg)) if msg.contains("continue_spec"))
+        );
+        assert!(require_approval(&f.turn).is_err());
+        assert_eq!(f.lookup().await["active_task"]["task_id"], args["task_id"]);
+        f.run(SpecTool::Continue, args.clone()).await.unwrap();
+        require_approval(&f.turn).unwrap();
+        assert!(f.events.is_empty());
+    }
 }
 
 #[tokio::test]
@@ -502,17 +463,8 @@ impl Fixture {
 }
 
 #[tokio::test]
-async fn interview_and_draft_survive_followups_without_repeating_the_dialog() {
+async fn draft_survives_followups_without_repeating_the_dialog() {
     let mut f = Fixture::new().await;
-    f.dialog(SpecTool::Begin, json!({}), &["Составим вместе"], || {})
-        .await
-        .unwrap();
-    f.next_turn();
-    let interview = f.lookup().await;
-    let id = &interview["active_task"]["task_id"];
-    assert!(id.is_string());
-    assert_eq!(interview["active_task"]["source"], "Составим вместе");
-    assert!(f.run(SpecTool::Begin, json!({})).await.is_err());
     f.dialog(
         SpecTool::Submit,
         draft(),
@@ -523,7 +475,8 @@ async fn interview_and_draft_survive_followups_without_repeating_the_dialog() {
     .unwrap_err();
     f.next_turn();
     let revision = f.lookup().await;
-    assert_eq!(revision["active_task"]["task_id"], *id);
+    let id = &revision["active_task"]["task_id"];
+    assert!(id.is_string());
     assert_eq!(revision["active_task"]["stage"], "draft");
     assert_eq!(
         revision["active_task"]["draft"]["requirements"],
@@ -650,9 +603,11 @@ async fn new_work_cannot_reuse_previous_approval() {
         assert!(f.run(SpecTool::Continue, invalid).await.is_err());
         assert!(require_approval(&f.turn).is_err());
     }
-    f.dialog(SpecTool::Begin, json!({}), &["Напишу сам"], || {})
+    let mut other = draft();
+    other["feature"] = json!("2026-12-16-other");
+    f.dialog(SpecTool::Submit, other, &["Уточнить"], || {})
         .await
-        .unwrap();
+        .unwrap_err();
     f.next_turn();
     assert_ne!(f.lookup().await["active_task"]["task_id"], args["task_id"]);
     assert!(f.run(SpecTool::Continue, args).await.is_err());
@@ -806,7 +761,6 @@ async fn restoring_a_folder_keeps_live_progress_but_needs_fresh_approval() {
     assert!(review.context.unwrap().contains("Export checked rows"));
     let args = json!({"feature":feature,"task_id":task["task_id"]});
     assert!(f.run(SpecTool::Continue, args).await.is_err());
-    assert!(f.run(SpecTool::Begin, json!({})).await.is_err());
     assert!(require_approval(&f.turn).is_err());
     assert!(f.events.is_empty());
     assert!(!specs.join("mission.md").exists());
@@ -825,7 +779,7 @@ async fn restoring_a_folder_keeps_live_progress_but_needs_fresh_approval() {
 }
 
 #[tokio::test]
-async fn restore_requires_an_explicit_saved_spec_and_does_not_replace_an_interview() {
+async fn restore_requires_an_explicit_saved_spec_and_does_not_replace_a_draft() {
     let f = Fixture::new().await;
     let feature = "2026-12-15-export";
     let folder = f.dir.path().join("specs").join(feature);
@@ -842,9 +796,11 @@ async fn restore_requires_an_explicit_saved_spec_and_does_not_replace_an_intervi
             .is_err()
     );
     assert!(f.lookup().await["active_task"].is_null());
-    f.dialog(SpecTool::Begin, json!({}), &["Напишу сам"], || {})
+    let mut other = draft();
+    other["feature"] = json!("2026-12-16-other");
+    f.dialog(SpecTool::Submit, other, &["Уточнить"], || {})
         .await
-        .unwrap();
+        .unwrap_err();
     let task = f.lookup().await["active_task"].clone();
     assert!(f.run(SpecTool::Context, select).await.is_err());
     assert_eq!(f.lookup().await["active_task"], task);
@@ -882,7 +838,9 @@ async fn cancelled_revision_is_not_resumable() {
         SpecTool::Submit,
         json!({
             "feature":args["feature"],
-            "summary":"Changed goal"
+            "summary":"Changed goal",
+            "requirements":"# Changed goal",
+            "requirements_version":memory::requirements_version("# Requirements")
         }),
         &[CANCEL],
         || {},
@@ -899,6 +857,9 @@ async fn cancelled_revision_is_not_resumable() {
 async fn reapproval_of_the_same_folder_rejects_stale_task_ids() {
     let mut f = Fixture::new().await;
     let old = f.approve().await;
+    f.run(SpecTool::Finish, json!({"task_id":old["task_id"]}))
+        .await
+        .unwrap();
     let new = f.approve().await;
     assert_ne!(old["task_id"], new["task_id"]);
     f.next_turn();

@@ -11,7 +11,6 @@ use crate::function_tool::FunctionCallError;
 use crate::session::turn_context::TurnContext;
 use crate::session::turn_context::TurnEnvironment;
 use crate::tools::context::FunctionToolOutput;
-use crate::tools::context::ToolCallSource;
 use crate::tools::context::ToolEnvironments;
 use crate::tools::context::ToolInvocation;
 use crate::tools::context::ToolOutput;
@@ -23,7 +22,6 @@ use crate::tools::handlers::function_tool_environment;
 use crate::tools::handlers::parse_arguments;
 use crate::tools::handlers::rewrite_function_arguments;
 use crate::tools::handlers::selected_executor;
-use crate::tools::handlers::unified_exec::ExecCommandArgs;
 use crate::tools::handlers::unified_exec::ExecCommandWorkdirArgs;
 use crate::tools::registry::CoreToolRuntime;
 use crate::tools::registry::ToolExecutor;
@@ -33,14 +31,11 @@ use codex_exec_server::CreateDirectoryOptions;
 use codex_exec_server::GetMetadataOptions;
 use codex_exec_server::ReadFileOptions;
 use codex_protocol::config_types::ModeKind;
-use codex_protocol::parse_command::ParsedCommand;
 use codex_protocol::protocol::SessionSource;
 use codex_protocol::protocol::TruncationPolicy;
 use codex_protocol::request_user_input::RequestUserInputArgs;
 use codex_protocol::request_user_input::RequestUserInputQuestion;
 use codex_protocol::request_user_input::RequestUserInputQuestionOption;
-use codex_shell_command::bash::parse_shell_script_into_commands;
-use codex_shell_command::parse_command::parse_command;
 use codex_tools::JsonSchema;
 use codex_tools::ResponsesApiTool;
 use codex_tools::ToolName;
@@ -60,17 +55,9 @@ const CANCEL: &str = "Отменить";
 const MAX_DOC_BYTES: usize = 128 * 1024;
 
 struct Cancelled;
-struct SpecPrompted;
 
 pub(crate) fn forget_task(thread: &codex_extension_api::ExtensionData) {
     thread.remove::<Memory>();
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Begin {
-    #[serde(default)]
-    new_task: bool,
 }
 
 pub(crate) fn enabled(turn: &TurnContext) -> bool {
@@ -160,77 +147,8 @@ pub(crate) fn require_approval(turn: &TurnContext) -> Result<ApprovalCheck, Func
         return Ok(ApprovalCheck(Some(grant)));
     }
     Err(error(
-        "Spec approval required. Use inspect_project for files and inspect_repository for Git and literal search. Use spec_context to check the task. For the same approved work use continue_spec. For new work use begin_spec if needed, then submit_spec.",
+        "Spec approval required. Use inspect_project for files and inspect_repository for Git and literal search. Use spec_context to check the task. For the same approved work use continue_spec. For a new change find the matching spec or draft it from the request and code, then use submit_spec once. Never ask for a spec just to inspect files.",
     ))
-}
-
-/// A blocked call stays blocked even if the user answers. Only submit_spec or
-/// continue_spec may grant access to a later invocation.
-pub(crate) async fn approval_for_dispatch(
-    call: &ToolInvocation,
-    tool: &dyn CoreToolRuntime,
-) -> Result<ApprovalCheck, FunctionCallError> {
-    let turn = &call.turn;
-    let blocked = match require_approval(turn) {
-        Ok(check) => return Ok(check),
-        Err(err) => err,
-    };
-    if turn.mode() == ModeKind::Plan || matches!(call.source, ToolCallSource::CodeMode { .. }) {
-        return Err(blocked);
-    }
-    if turn.extension_data.get::<Cancelled>().is_some() || call.cancellation_token.is_cancelled() {
-        return Err(error("Cancelled. Stop and wait for a new user request."));
-    }
-    if turn.extension_data.get::<SpecPrompted>().is_some() || inspection_attempt(call) {
-        return Err(blocked);
-    }
-    let memory = call
-        .session
-        .services
-        .thread_extension_data
-        .get_or_init(Memory::default);
-    // Share the lock with explicit begin_spec and submit_spec. A rejected
-    // operation must never reset an interview, draft or resumable approval.
-    let Ok(mut active) = memory.0.try_lock() else {
-        return Err(blocked);
-    };
-    if active.is_some() || turn.extension_data.get::<SpecPrompted>().is_some() {
-        return Err(blocked);
-    }
-    let Ok(target) = tool.environments_for_input(call) else {
-        return Err(blocked);
-    };
-    let env = call
-        .step_context
-        .environments
-        .resolve_env(target.single_id())?;
-    let root = project_root(env).await.map_err(error)?;
-    let project = Project::resolve(env, root).await.map_err(error)?;
-    let reply = begin_interview(call, project, &mut active).await?;
-    Err(error(format!(
-        "Spec approval required. The action was not executed. The user already answered begin_spec: {reply}\nUse spec_context. Respect their choice and do not repeat the question. Only submit_spec can approve a new draft."
-    )))
-}
-
-// This only suppresses the interview for recognizable inspection attempts.
-// Even a misclassified command remains blocked by the same approval check.
-fn inspection_attempt(call: &ToolInvocation) -> bool {
-    if !call.tool_name.is_default_namespace() || call.tool_name.name != "exec_command" {
-        return false;
-    }
-    let ToolPayload::Function { arguments } = &call.payload else {
-        return false;
-    };
-    let Ok(args) = parse_arguments::<ExecCommandArgs>(arguments) else {
-        return false;
-    };
-    parse_shell_script_into_commands(&args.cmd).is_some_and(|commands| {
-        commands.iter().all(|argv| {
-            matches!(argv.as_slice(), [name] if name == "pwd")
-                || matches!(argv.as_slice(), [git, sub, ..] if git == "git" && matches!(sub.as_str(), "status" | "diff" | "log" | "show" | "merge-base" | "rev-parse"))
-                || parse_command(argv).iter().all(|c| !matches!(c, ParsedCommand::Unknown { .. }))
-        })
-    })
 }
 
 /// Only the Code Mode wrappers delegate all executor access back through
@@ -261,7 +179,6 @@ pub(crate) fn register(turn: &TurnContext, registry: &mut ToolRegistry) {
         if turn.mode() != ModeKind::Plan {
             registry.add_with_exposure(SpecTool::Continue, ToolExposure::DirectModelOnly);
             registry.add_with_exposure(SpecTool::Finish, ToolExposure::DirectModelOnly);
-            registry.add_with_exposure(SpecTool::Begin, ToolExposure::DirectModelOnly);
             registry.add_with_exposure(SpecTool::Submit, ToolExposure::DirectModelOnly);
         }
     }
@@ -277,7 +194,6 @@ enum SpecTool {
     Context,
     Continue,
     Finish,
-    Begin,
     Submit,
 }
 
@@ -359,25 +275,17 @@ impl ToolExecutor<ToolInvocation> for SpecTool {
                 &["task_id", "feature"],
             ),
             Self::Finish => (
-                "Close the live task after completing work and updating its documents or when the user explicitly abandons it. Do not close while waiting for answers.",
+                "Close only when switching to an unrelated task or the user explicitly ends the task. Never call at the end of an answer, step, test, review, commit or component.",
                 &[("task_id", "Live task ID from spec_context or submit_spec")],
                 &["task_id"],
             ),
-            Self::Begin => (
-                "Ask the user once how they want to provide a spec for a new change. Skip if they already chose.",
-                &[(
-                    "new_task",
-                    "Set true only when switching to an independent task during an ongoing interview.",
-                )],
-                &[],
-            ),
             Self::Submit => (
-                "Ask for approval of the short draft shown in chat. Supply Markdown for missing files. To revise existing requirements include their current requirements_version and the complete replacement. Reuse other files unchanged. Wait for successful saving before editing.",
+                "Request approval once for a new task or revised requirements. For an approved follow-up use continue_spec, never resubmit for steps or progress. Supply Markdown for missing files. To revise existing requirements include their current requirements_version and the complete replacement. Reuse other files unchanged. Wait for successful saving before editing.",
                 &[
                     ("feature", "Folder name only, YYYY-MM-DD-kebab-case"),
                     (
                         "summary",
-                        "Brief scope, first component and success criterion in the user's language (up to 600 characters).",
+                        "One or two short sentences in the user's language covering scope and success. Omit folder paths and file lists. Aim for 200 characters, maximum 600.",
                     ),
                     ("mission", "mission.md"),
                     ("tech_stack", "tech-stack.md"),
@@ -422,7 +330,7 @@ impl ToolExecutor<ToolInvocation> for SpecTool {
                                 repository::OPERATIONS.into_iter().map(Into::into).collect(),
                                 description,
                             )
-                        } else if matches!(*key, "new_task" | "resume") {
+                        } else if *key == "resume" {
                             JsonSchema::boolean(description)
                         } else {
                             JsonSchema::string(description)
@@ -450,7 +358,6 @@ impl SpecTool {
             Self::Context => "spec_context",
             Self::Continue => "continue_spec",
             Self::Finish => "finish_spec",
-            Self::Begin => "begin_spec",
             Self::Submit => "submit_spec",
         }
     }
@@ -557,26 +464,28 @@ impl SpecTool {
                 memory::resume(&mut active, &call.turn, env, parse_arguments(arguments)?).await
             }
             Self::Finish => memory::finish(&mut active, parse_arguments(arguments)?),
-            Self::Begin => {
-                let args: Begin = parse_arguments(arguments)?;
-                if !args.new_task
-                    && active
-                        .as_ref()
-                        .is_some_and(|task| !matches!(task.state, State::Approved(_)))
-                {
-                    return Err(error(
-                        "The interview has already started. Use spec_context to recover the response. For a separate new task pass new_task=true.",
-                    ));
-                }
-                *active = None;
-                begin_interview(call, project, &mut active).await
-            }
             Self::Submit => {
-                // Invalidate any previous approval even if parsing or saving the replacement fails.
-                if matches!(active.as_ref().map(|t| &t.state), Some(State::Approved(_))) {
+                let parsed = parse_arguments::<Proposal>(arguments);
+                if let Some(task) = active.as_ref()
+                    && matches!(task.state, State::Approved(_))
+                {
+                    // An unchanged resubmission must not open a dialog, silently
+                    // authorize work, or replace the task. Continue rechecks disk.
+                    if let Ok(proposal) = &parsed
+                        && task.feature() == proposal.feature
+                        && proposal
+                            .requirements
+                            .as_deref()
+                            .is_none_or(|text| Some(text) == task.review_requirements())
+                    {
+                        return Err(error(
+                            "Already approved. For this task use continue_spec with the ID from spec_context. For changed requirements submit the full revision and requirements_version. For an independent task finish_spec first.",
+                        ));
+                    }
+                    // A new scope invalidates the previous grant even on errors.
                     *active = None;
                 }
-                let proposal: Proposal = parse_arguments(arguments)?;
+                let proposal = parsed?;
                 if !valid_feature(&proposal.feature) {
                     return Err(error("Expected YYYY-MM-DD-kebab-case"));
                 }
@@ -589,17 +498,11 @@ impl SpecTool {
                         feedback: String::new(),
                     },
                 );
-                if let Some(previous) = previous {
-                    match previous.state {
-                        State::Interview { .. } => task.id = previous.id,
-                        State::Restored { feature } if feature == proposal.feature => {
-                            task.id = previous.id
-                        }
-                        State::Revision {
-                            proposal: prior, ..
-                        } if prior.feature == proposal.feature => task.id = previous.id,
-                        _ => {}
-                    }
+                if let Some(previous) = previous
+                    && previous.feature() == proposal.feature
+                    && !matches!(previous.state, State::Approved(_))
+                {
+                    task.id = previous.id;
                 }
                 let result = submit(call, env, specs_dir, proposal, &mut task).await;
                 // Keep the unapproved proposal after a validation, conflict or I/O error.
@@ -614,35 +517,6 @@ impl SpecTool {
             Self::Context | Self::Inspect | Self::Repository => unreachable!(),
         }
     }
-}
-
-async fn begin_interview(
-    call: &ToolInvocation,
-    project: Project,
-    active: &mut Option<Task>,
-) -> Result<String, FunctionCallError> {
-    let reply = ask(
-        call,
-        SpecTool::Begin.name(),
-        "У тебя уже есть спека или составим её вместе?".into(),
-        &[
-            (
-                "Составим вместе",
-                "Агент изучит проект и предложит варианты по открытым пунктам.",
-            ),
-            ("Есть спека", "Укажи путь или вставь текст."),
-            ("Напишу сам", "Агент подождёт твоего черновика."),
-            (CANCEL, "Остановить работу без правок."),
-        ],
-    )
-    .await?;
-    *active = Some(Task::new(
-        project,
-        State::Interview {
-            source: reply.clone(),
-        },
-    ));
-    Ok(reply)
 }
 
 async fn ask(
@@ -671,7 +545,6 @@ async fn ask(
         is_blocking: true,
         auto_resolution_ms: None,
     };
-    call.turn.extension_data.insert(SpecPrompted);
     let response = tokio::select! {
         _ = call.cancellation_token.cancelled() => None,
         response = call.session.prompt_user(&call.turn, call.call_id.clone().into(), args, false) => response,
@@ -807,6 +680,7 @@ async fn submit(
     let policy = sandbox.permissions.file_system_sandbox_policy();
     let mut docs = Vec::new();
     let mut missing = Vec::new();
+    let mut shared = Vec::new();
     let mut approved_requirements = None;
     let mut revision = None;
     for file in memory::spec_files(Some(feature)) {
@@ -866,7 +740,11 @@ async fn submit(
             )));
         }
         if original.is_none() {
-            missing.push(name);
+            if let Some((_, file)) = name.split_once('/') {
+                missing.push(file.to_owned());
+            } else {
+                shared.push(name);
+            }
         }
         docs.push(Document {
             path,
@@ -874,9 +752,13 @@ async fn submit(
             content,
         });
     }
+    let create = !missing.is_empty() || !shared.is_empty();
     let mut actions = Vec::new();
+    if !shared.is_empty() {
+        actions.push(format!("В specs/ создать {}", shared.join(", ")));
+    }
     if !missing.is_empty() {
-        actions.push(format!("Создать в specs/ — {}", missing.join(", ")));
+        actions.push(format!("В папке задачи создать {}", missing.join(", ")));
     }
     actions.extend(revision);
     if actions.is_empty() {
@@ -886,10 +768,13 @@ async fn submit(
     let reply = ask(
         call,
         SpecTool::Submit.name(),
-        format!("{display_folder}/\n{summary}\n{action}"),
+        format!("{summary}\n{display_folder}/\n{action}"),
         &[
-            ("Уточнить", "Обсудить изменения без записи."),
-            (APPROVE, "Сохранить спеку и разрешить работу над задачей."),
+            ("Уточнить", "Изменить черновик без записи."),
+            (
+                APPROVE,
+                "Разрешить все шаги этой задачи в рамках требований.",
+            ),
             (CANCEL, "Остановить работу без правок."),
         ],
     )
@@ -923,7 +808,7 @@ async fn submit(
         }
     }
     let fs = env.environment().get_filesystem();
-    if !missing.is_empty() {
+    if create {
         fs.create_directory(
             &folder,
             CreateDirectoryOptions {
@@ -970,7 +855,7 @@ async fn submit(
         approved_requirements.expect("document set includes requirements"),
     );
     Ok(format!(
-        "Approved and verified {display_folder}/. Task ID {}. Update existing documents, decision logs and roadmap before implementation.",
+        "Approved and verified {display_folder}/. Task ID {}. Keep the task open across follow-ups. Use continue_spec for the same scope. Update documents before dependent work.",
         task.id
     ))
 }

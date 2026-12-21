@@ -89,9 +89,6 @@ pub(super) struct Task {
 }
 
 pub(super) enum State {
-    Interview {
-        source: String,
-    },
     // A folder selected for follow-up in this chat. Keep its contents on disk
     // so the next lookup sees manual edits. This state never owns a grant.
     Restored {
@@ -141,19 +138,18 @@ impl Task {
         });
     }
 
-    pub(super) fn feature(&self) -> Option<&str> {
+    pub(super) fn feature(&self) -> &str {
         match &self.state {
-            State::Interview { .. } => None,
-            State::Restored { feature } => Some(feature),
-            State::Revision { proposal, .. } => Some(&proposal.feature),
-            State::Approved(approval) => Some(&approval.feature),
+            State::Restored { feature } => feature,
+            State::Revision { proposal, .. } => &proposal.feature,
+            State::Approved(approval) => &approval.feature,
         }
     }
 
     // Keep the author's conversation, feedback and approval token out of the reviewer.
     pub(super) fn review_requirements(&self) -> Option<&str> {
         match &self.state {
-            State::Interview { .. } | State::Restored { .. } => None,
+            State::Restored { .. } => None,
             State::Revision { proposal, .. } => proposal.requirements.as_deref(),
             State::Approved(approval) => Some(&approval.requirements),
         }
@@ -162,9 +158,6 @@ impl Task {
     fn description(&self, limit: usize) -> serde_json::Value {
         let limit = limit.min(4000);
         match &self.state {
-            State::Interview { source } => {
-                json!({"task_id": self.id, "stage":"interview", "source":source})
-            }
             State::Restored { feature } => {
                 json!({"task_id":self.id, "stage":"restored", "feature":feature})
             }
@@ -280,7 +273,7 @@ pub(super) async fn resume(
     };
     let State::Approved(approval) = &task.state else {
         return Err(error(
-            "Finish the current interview and use submit_spec before editing.",
+            "Use submit_spec to approve the current draft before editing.",
         ));
     };
     if task.id != args.task_id || args.feature != approval.feature {
@@ -509,7 +502,7 @@ async fn read_context(
     let selected = args
         .feature
         .as_deref()
-        .or_else(|| active.and_then(Task::feature))
+        .or_else(|| active.map(Task::feature))
         .or_else(|| (active.is_none() && folders.len() == 1).then(|| folders[0].as_str()));
     let mut files = Vec::new();
     let mut missing = Vec::new();

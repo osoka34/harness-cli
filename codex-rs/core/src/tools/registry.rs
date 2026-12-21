@@ -873,12 +873,7 @@ impl ToolRegistry {
         let approval = if tool.available_before_spec() {
             Default::default()
         } else {
-            match crate::tools::handlers::spec_workflow::approval_for_dispatch(
-                &invocation,
-                tool.as_ref(),
-            )
-            .await
-            {
+            match crate::tools::handlers::spec_workflow::require_approval(&invocation.turn) {
                 Ok(approval) => approval,
                 Err(err) => {
                     dispatch_trace.record_failed(&err);

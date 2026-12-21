@@ -60,10 +60,8 @@ impl ReviewSpec {
             .thread_extension_data
             .get_or_init(Memory::default);
         let active = memory.0.try_lock()?;
-        if let Some(task) = active.as_ref().filter(|task| project.matches(task))
-            && let Some(feature) = task.feature()
-        {
-            let folder = project.specs_dir.join_descendant(feature)?;
+        if let Some(task) = active.as_ref().filter(|task| project.matches(task)) {
+            let folder = project.specs_dir.join_descendant(task.feature())?;
             // Restored folders and review drafts deliberately have no cached body.
             let saved = if task.review_requirements().is_none() {
                 read_doc(env, &folder.join_descendant("requirements.md")?).await?
@@ -169,10 +167,7 @@ async fn save(
         .thread_extension_data
         .get_or_init(Memory::default);
     let mut active = memory.0.try_lock()?;
-    anyhow::ensure!(
-        active.as_ref().and_then(Task::feature).is_none(),
-        "Уже есть активная спека."
-    );
+    anyhow::ensure!(active.is_none(), "Уже есть активная спека.");
     anyhow::ensure!(!cancel.is_cancelled(), "Ревью отменено.");
     let fs = env.environment().get_filesystem();
     fs.create_directory(
@@ -191,19 +186,16 @@ async fn save(
         read_doc(env, &path).await?.as_ref() == Some(&content),
         "Не удалось проверить сохранение."
     );
-    // An existing source interview belongs to the user. Never replace it.
-    if active.is_none() {
-        *active = Some(Task::new(
-            project,
-            State::Revision {
-                proposal: Box::new(Proposal {
-                    feature,
-                    summary: format!("Черновик по коду — {component}"),
-                    ..Proposal::default()
-                }),
-                feedback: String::new(),
-            },
-        ));
-    }
+    *active = Some(Task::new(
+        project,
+        State::Revision {
+            proposal: Box::new(Proposal {
+                feature,
+                summary: format!("Черновик по коду — {component}"),
+                ..Proposal::default()
+            }),
+            feedback: String::new(),
+        },
+    ));
     Ok(path.inferred_native_path_string())
 }
