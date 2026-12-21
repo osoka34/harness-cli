@@ -17,6 +17,7 @@ use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
 use crossterm::event::KeyModifiers;
+use ratatui::style::Style;
 use ratatui::style::Stylize;
 use ratatui::text::Line;
 mod layout;
@@ -344,7 +345,16 @@ impl RequestUserInputOverlay {
         }
     }
 
+    fn spec_header(&self) -> Option<&str> {
+        let question = self.current_question()?;
+        (self.request.is_blocking && self.question_count() == 1 && question.id == "submit_spec")
+            .then_some(question.header.as_str())
+    }
+
     pub(super) fn progress_prefix_text(&self) -> String {
+        if let Some(header) = self.spec_header() {
+            return header.to_owned();
+        }
         if self.question_count() > 0 {
             let idx = self.current_index() + 1;
             let total = self.question_count();
@@ -415,25 +425,52 @@ impl RequestUserInputOverlay {
             .is_some_and(|answer| answer.notes_visible || self.notes_has_content(idx))
     }
 
+    // Style the logical line before wrapping so continuations keep their emphasis
+    // and the existing source offsets still drive paging and URL selection.
+    fn spec_line_style(text: &str, offset: usize, path_offset: usize) -> Style {
+        let base = Style::default();
+        if offset == 0 {
+            base.bold()
+        } else if offset < path_offset {
+            base
+        } else if offset == path_offset {
+            crate::style::accent_style()
+        } else if text.starts_with('+') {
+            base.green()
+        } else if text.starts_with('-') {
+            base.red()
+        } else {
+            base.dim()
+        }
+    }
+
     fn wrapped_question(&self, width: u16) -> WrappedQuestion {
+        let spec = self.spec_header().is_some();
         let mut starts = Vec::new();
         let mut offset = 0;
         let lines = self
             .current_question()
             .map(|q| {
+                let path_offset =
+                    spec.then(|| q.question.find("\n\n").map_or(usize::MAX, |i| i + 2));
                 q.question
                     .split('\n')
                     .flat_map(|text| {
                         let line_start = offset;
                         offset += text.len() + 1; // Count the newline between source lines.
+                        let style = if let Some(path_offset) = path_offset {
+                            Self::spec_line_style(text, line_start, path_offset)
+                        } else {
+                            Style::default()
+                        };
                         let source = crate::terminal_hyperlinks::annotate_web_urls_in_line(
-                            text.to_owned().into(),
+                            Line::from(text.to_owned()).style(style),
                         );
                         let wrapped: Vec<_> =
                             crate::wrapping::wrap_ranges_trim(text, usize::from(width.max(1)))
                                 .into_iter()
                                 .map(|range| crate::wrapping::WrappedLine {
-                                    line: (&text[range.clone()]).into(),
+                                    line: Line::from(&text[range.clone()]).style(style),
                                     range,
                                     prefix_bytes: 0,
                                 })
@@ -594,19 +631,34 @@ impl RequestUserInputOverlay {
     }
 
     fn footer_tips(&self) -> Vec<Line<'static>> {
+        let spec = self.spec_header().is_some();
         let mut tips = Vec::new();
         let notes_visible = self.notes_ui_visible();
         if self.has_options() {
             if self.selected_option_index().is_some() && !notes_visible {
-                tips.push(shortcut("tab", "to add notes"));
+                tips.push(shortcut(
+                    "tab",
+                    if spec {
+                        "комментарий"
+                    } else {
+                        "to add notes"
+                    },
+                ));
             }
             if self.selected_option_index().is_some() && notes_visible {
                 tips.push(Line::from(
                     [
                         crate::key_hint::key_label_spans("tab"),
-                        vec![" or ".dim()],
+                        vec![if spec { " или " } else { " or " }.dim()],
                         crate::key_hint::key_label_spans("esc"),
-                        vec![" to clear notes".dim()],
+                        vec![
+                            if spec {
+                                " убрать комментарий"
+                            } else {
+                                " to clear notes"
+                            }
+                            .dim(),
+                        ],
                     ]
                     .concat(),
                 ));
@@ -623,7 +675,9 @@ impl RequestUserInputOverlay {
                 .map(ShortcutHint::display_label)
         };
         if let Some(submit_key) = submit_key {
-            let submit_tip = if question_count == 1 {
+            let submit_tip = if spec {
+                shortcut(&submit_key, "выбрать")
+            } else if question_count == 1 {
                 shortcut(&submit_key, "to submit answer")
             } else if is_last_question {
                 shortcut(&submit_key, "to submit all")
@@ -651,7 +705,14 @@ impl RequestUserInputOverlay {
                 && notes_visible
                 && interrupt_key == ShortcutHint::Single(crate::key_hint::plain(KeyCode::Esc)))
         {
-            tips.push(shortcut(&interrupt_key.display_label(), "to interrupt"));
+            tips.push(shortcut(
+                &interrupt_key.display_label(),
+                if spec {
+                    "прервать"
+                } else {
+                    "to interrupt"
+                },
+            ));
         }
         tips
     }
@@ -3760,6 +3821,37 @@ mod tests {
             "request_user_input_hidden_options_footer",
             render_snapshot(&overlay, area)
         );
+    }
+
+    #[test]
+    fn spec_confirmation_highlights_scope_and_revision_on_narrow_screens() {
+        let (tx, _rx) = test_sender();
+        let mut question = question_with_options("submit_spec", "Изменение требований");
+        question.question = "Изменить экспорт отчётов для всех филиалов\n• Добавить CSV\n\nСпека  specs/export\nИзменить requirements.md\n-JSON\n+CSV".into();
+        let overlay = RequestUserInputOverlay::new(
+            request_event("turn-1", vec![question]),
+            tx,
+            true,
+            false,
+            false,
+        );
+        let area = Rect::new(0, 0, 40, 24);
+        let mut buf = Buffer::empty(area);
+        overlay.render(area, &mut buf);
+        let visible = snapshot_buffer(&buf);
+        assert!(visible.contains("Изменение требований"));
+        assert!(!visible.contains("Question 1/1"));
+        assert!(visible.contains("• Добавить CSV"));
+        assert!(visible.contains("Спека  specs/export"));
+        assert!(visible.contains("выбрать"));
+        let cell = |symbol: &str| buf.content.iter().find(|c| c.symbol() == symbol).unwrap();
+        assert!(cell("э").modifier.contains(ratatui::style::Modifier::BOLD));
+        assert!(cell("ф").modifier.contains(ratatui::style::Modifier::BOLD));
+        assert_eq!(cell("-").fg, Color::Red);
+        assert_eq!(cell("+").fg, Color::Green);
+        let compact = render_snapshot(&overlay, Rect::new(0, 0, 40, 12));
+        assert!(compact.contains("Изменение требований"));
+        assert!(!compact.contains("Q1/1"));
     }
 
     #[test]

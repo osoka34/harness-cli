@@ -283,7 +283,13 @@ impl RequestUserInputOverlay {
         let pages = lines.div_ceil(page_size);
         let page = visible.start / page_size + 1;
         let countdown = self.auto_resolution_countdown_text_at(now);
-        let mut progress_line = if sections.paging_hint_in_footer {
+        let mut progress_line = if let Some(header) = self.spec_header() {
+            let mut line = Line::from(Span::styled(header, crate::style::accent_style().bold()));
+            if sections.paging_hint_in_footer {
+                line.push_span(format!(" · {page}/{pages}").dim());
+            }
+            line
+        } else if sections.paging_hint_in_footer {
             let label = page_label(page, pages, /*hint*/ None);
             let index = self.current_index() + 1;
             let total = self.question_count();
@@ -307,7 +313,7 @@ impl RequestUserInputOverlay {
         // Question prompt text.
         let answered =
             self.is_question_answered(self.current_index(), &self.composer.current_text());
-        let style = if answered {
+        let style = if answered || self.spec_header().is_some() {
             ratatui::style::Style::default()
         } else {
             ratatui::style::Style::default().fg(crate::style::accent_color())

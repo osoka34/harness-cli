@@ -104,6 +104,16 @@ impl Fixture {
         assert!(request.is_blocking);
         assert!(request.auto_resolution_ms.is_none());
         assert_eq!(request.questions[0].id, name);
+        let prompt = &request.questions[0];
+        assert!(prompt.question.contains("\n\nСпека  "));
+        assert_eq!(
+            prompt.header,
+            if prompt.question.contains("Изменить requirements.md\n") {
+                "Изменение требований"
+            } else {
+                "Согласование задачи"
+            }
+        );
         assert!(
             !request.questions[0]
                 .question
@@ -1398,4 +1408,15 @@ async fn review_does_not_replace_a_file_or_save_unverified_content() {
     assert!(report.overall_explanation.contains("не сохранён"));
     assert_eq!(fs::read_to_string(path).unwrap(), "user text");
     assert!(f.lookup().await["active_task"].is_null());
+}
+
+#[test]
+fn approval_summary_keeps_the_title_and_lists_each_concrete_change_once() {
+    assert_eq!(
+        approval_summary(
+            "Проверить экспорт\n\n- Добавить CSV\n• Сохранить JSON\nПроверить кодировку"
+        ),
+        "Проверить экспорт\n• Добавить CSV\n• Сохранить JSON\n• Проверить кодировку"
+    );
+    assert_eq!(approval_summary("Обновить README"), "Обновить README");
 }

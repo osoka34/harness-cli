@@ -285,7 +285,7 @@ impl ToolExecutor<ToolInvocation> for SpecTool {
                     ("feature", "Folder name only, YYYY-MM-DD-kebab-case"),
                     (
                         "summary",
-                        "One or two short sentences in the user's language covering scope and success. Omit folder paths and file lists. Aim for 200 characters, maximum 600.",
+                        "Plain text in the user's language. First line: short action and target. Then 1-3 newline-separated concrete changes or acceptance criteria, without bullets. Omit folder paths and file lists. Maximum 600 characters.",
                     ),
                     ("mission", "mission.md"),
                     ("tech_stack", "tech-stack.md"),
@@ -521,14 +521,15 @@ impl SpecTool {
 
 async fn ask(
     call: &ToolInvocation,
-    question_id: &str,
+    header: &str,
     question: String,
     choices: &[(&str, &str)],
 ) -> Result<String, FunctionCallError> {
+    let question_id = SpecTool::Submit.name();
     let args = RequestUserInputArgs {
         questions: vec![RequestUserInputQuestion {
             id: question_id.to_string(),
-            header: "Спецификация".into(),
+            header: header.into(),
             question,
             is_other: false,
             is_secret: false,
@@ -642,6 +643,25 @@ async fn nearest_repository(env: &TurnEnvironment, cwd: &PathUri) -> io::Result<
         }
     }
     Ok(None)
+}
+
+// Keep the prompt readable in plain-text clients too. The terminal emphasizes
+// the first line and separates the document details after the blank line.
+fn approval_summary(summary: &str) -> String {
+    let mut lines = summary
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty());
+    let mut result = lines.next().unwrap_or_default().to_owned();
+    for line in lines {
+        result.push_str("\n• ");
+        result.push_str(
+            line.strip_prefix("- ")
+                .or_else(|| line.strip_prefix("• "))
+                .unwrap_or(line),
+        );
+    }
+    result
 }
 
 fn revision_preview(previous: &str, updated: &str) -> String {
@@ -760,21 +780,27 @@ async fn submit(
     if !missing.is_empty() {
         actions.push(format!("В папке задачи создать {}", missing.join(", ")));
     }
+    let header = if revision.is_some() {
+        "Изменение требований"
+    } else {
+        "Согласование задачи"
+    };
     actions.extend(revision);
     if actions.is_empty() {
         actions.push("Использовать существующие документы.".into());
     }
     let action = actions.join("\n");
+    let path = folder
+        .relative_path_from(env.cwd())
+        .unwrap_or_else(|| display_folder.clone());
+    let overview = approval_summary(summary);
     let reply = ask(
         call,
-        SpecTool::Submit.name(),
-        format!("{summary}\n{display_folder}/\n{action}"),
+        header,
+        format!("{overview}\n\nСпека  {path}\n{action}"),
         &[
             ("Уточнить", "Изменить черновик без записи."),
-            (
-                APPROVE,
-                "Разрешить все шаги этой задачи в рамках требований.",
-            ),
+            (APPROVE, "Сохранить спеку и начать работу по ней."),
             (CANCEL, "Остановить работу без правок."),
         ],
     )
