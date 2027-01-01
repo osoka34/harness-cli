@@ -19,6 +19,13 @@ pub enum Request {
         action: Action,
     },
     Tick(u64),
+    Restart(u64),
+    Incident {
+        id: String,
+        expected: Stamp,
+        fault: crate::Fault,
+        response: crate::Response,
+    },
 }
 
 impl Request {
@@ -38,7 +45,10 @@ impl Request {
                 };
                 format!("{scope}:{id}:{}:{}", expected.attempt, expected.version)
             }
-            Self::Tick(t) => format!("clock:{t}"),
+            Self::Incident { id, expected, .. } => {
+                format!("task:{id}:{}:{}", expected.attempt, expected.version)
+            }
+            Self::Tick(t) | Self::Restart(t) => format!("clock:{t}"),
         }
     }
 }
@@ -71,7 +81,7 @@ pub struct Receipt {
 enum Message {
     Record(Request, oneshot::Sender<Result<Receipt>>),
     Ack(i64, oneshot::Sender<Result<()>>),
-    Stop(oneshot::Sender<()>),
+    Stop(oneshot::Sender<std::io::Result<()>>),
 }
 
 pub struct Controller {
@@ -90,6 +100,18 @@ impl Controller {
         tasks: Vec<TaskSpec>,
         head: String,
         start_utc: i64,
+    ) -> Result<Self> {
+        Self::open_inner(config, profile, contract, tasks, head, start_utc, None).await
+    }
+
+    pub(crate) async fn open_inner(
+        config: SqliteConfig,
+        profile: Profile,
+        contract: Contract,
+        tasks: Vec<TaskSpec>,
+        head: String,
+        start_utc: i64,
+        expires: Option<i64>,
     ) -> Result<Self> {
         profile.validate()?;
         ensure!(
@@ -134,6 +156,25 @@ impl Controller {
             .await?;
         ensure!(stored == seed, "different milestone configuration");
 
+        let managed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM recovery_runtime)")
+            .fetch_one(&pool)
+            .await?;
+        if let Some(expiry) = expires {
+            if !managed {
+                let events: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM task_events")
+                    .fetch_one(&pool)
+                    .await?;
+                ensure!(
+                    events == 0,
+                    "cannot assign a runner to an existing unmanaged simulation"
+                );
+            }
+            sqlx::query("INSERT INTO recovery_runtime(id,expires_utc) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET expires_utc=min(expires_utc,excluded.expires_utc)")
+                .bind(expiry).execute(&pool).await?;
+        } else {
+            ensure!(!managed, "open through Recovery to reconcile pending work");
+        }
+
         let (inbox, mut rx) = mpsc::channel(CAPACITY);
         let (wake, changed) = watch::channel(());
         let writer = pool.clone();
@@ -150,14 +191,16 @@ impl Controller {
                     }
                     Message::Stop(reply) => {
                         writer.close().await;
-                        drop(lock);
-                        let _ = reply.send(());
+                        // A concurrently spawned child can briefly inherit the
+                        // file description. Release the lock before acknowledging
+                        // shutdown so the next owner can open immediately.
+                        let _ = reply.send(lock.unlock());
                         return;
                     }
                 }
             }
             writer.close().await;
-            drop(lock);
+            let _ = lock.unlock();
         });
         Ok(Self {
             pool,
@@ -173,7 +216,7 @@ impl Controller {
         Ok(serde_json::from_str(&json)?)
     }
 
-    async fn dispatch(&self, request: Request) -> Result<Receipt> {
+    pub(crate) async fn dispatch(&self, request: Request) -> Result<Receipt> {
         let (tx, rx) = oneshot::channel();
         self.inbox
             .send(Message::Record(request, tx))
@@ -242,7 +285,7 @@ impl Controller {
             .send(Message::Stop(tx))
             .await
             .map_err(|_| anyhow::anyhow!("writer stopped"))?;
-        rx.await?;
+        rx.await??;
         Ok(())
     }
 }
@@ -291,12 +334,43 @@ async fn record(pool: &SqlitePool, req: Request, wake: &watch::Sender<()>) -> Re
             action,
         } => {
             let notices = state.apply(&id, expected, &action)?;
-            if matches!(action, Action::Intent { .. }) {
+            if matches!(action, Action::Intent { .. } | Action::Prepare { .. }) {
                 assignment = Some(state.assignment(&id));
             }
             notices
         }
         Request::Tick(elapsed) => state.tick(elapsed)?,
+        Request::Restart(elapsed) => state.tick_restart(elapsed)?,
+        Request::Incident {
+            id,
+            expected,
+            response,
+            ..
+        } => {
+            let session = state.sessions.get_mut(&id).context("unknown task")?;
+            ensure!(session.stamp == expected, "stale incident");
+            session.stamp.version += 1;
+            // Reject a partially formed command before dispatch. The
+            // cancellation and failure record share the reservation transaction.
+            if response != crate::Response::WaitForRun && session.operation.is_some() {
+                let op = session.operation.take().context("missing intent")?;
+                ensure!(
+                    op.managed
+                        .is_some_and(|m| m.state == crate::operations::DispatchState::Prepared),
+                    "must reconcile dispatched operation"
+                );
+            }
+            if response == crate::Response::Escalate {
+                session.reason = Some(crate::Reason::BackendFailure);
+                state
+                    .graph
+                    .tasks
+                    .get_mut(&id)
+                    .context("unknown task")?
+                    .state = crate::RunState::Paused;
+            }
+            BTreeMap::from([(id, Notice::Incident(response))])
+        }
     };
     let utc = state
         .start_utc

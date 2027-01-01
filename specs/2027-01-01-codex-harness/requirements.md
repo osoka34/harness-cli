@@ -4,7 +4,7 @@
 
 ## Objective
 
-The author supplied `~/Downloads/codex-harness-spec.md` for `harness-cli`. This specification incorporates the complete product requirements and scope by reference to [Codex Harness](codex-harness.md). Preserve the external original. The controller iteration covers only stage 1 of Appendix B. Assign implementation to subagents and independent verification to different subagents.
+The author supplied `~/Downloads/codex-harness-spec.md` for `harness-cli`. This specification incorporates the complete product requirements and scope by reference to [Codex Harness](codex-harness.md). Preserve the external original. The current iteration covers only stage 2 of Appendix B. Assign implementation to subagents and independent verification to different subagents.
 
 ## Starting point
 
@@ -23,6 +23,16 @@ The interactive CLI supports specification-driven work and neutral output. It st
 ## Repository language change
 
 Use English by default for repository content, including project instructions, system prompts, generated specifications, review drafts, documentation, examples, UI defaults and commit messages. Translate the in-repository product specification in full while retaining the external source and its historical provenance. Preserve decision IDs, requirements, algorithms, test coverage, links, code references and data formats. Keep chat responses in the user's language. Preserve multilingual input support and Unicode test intent. Check tracked files and new project files for remaining Russian text, validate references and run affected tests. Do not rewrite history, publish this translation or start stage 2 as part of this change.
+
+## Stage 2 deliverables and scope
+
+Build on the stage 1 simulator delivered in [PR #2](https://github.com/osoka34/harness-cli/pull/2). Implement persistence and recovery under §§ 4 and 6, Appendix B stage 2 and checks [V4](validation.md#v4) and [V6](validation.md#v6). Use controlled time, a mock executor, disposable Git repositories and explicitly selected local storage.
+
+- Capture controller-owned technical state, agent-provided semantic progress, permitted Git changes and verified evidence for the Main Agent and workers. Publish pointers atomically in SQLite after verifying objects and hashes. Preserve earlier valid checkpoints, report stale or missing information and support verifiable orphan cleanup. Leave user changes, HEAD and index intact.
+- Restore assignments, pending work, cursors, outstanding operations and the next step. Reconcile live operations, Git effects, actual usage, policy validity and deadlines before resuming scheduling. Fence stale owners and attempts. Avoid duplicate execution, charges and branch updates. Pause ambiguous irreversible work and keep unfinished reviews open.
+- Exercise checkpoint triggers, deadline handling and interruption cases from V4 and V6, including a failure between Git object creation and SQLite publication. Test first, independently review changes, resolve confirmed findings and record evidence and limitations in English.
+- Check the stage 2 changes, create an English Conventional Commit, push `feat/codex-harness-stage-2` and open a PR against `osoka34/harness-cli:main`. Verify the published revision and file list and share the link. The user handles the merge.
+- Stop after stage 2. Keep the standard CLI disconnected. Stages 3–7, real autonomous workloads, paid calls, KPI integration and changes to the external source are outside this iteration.
 
 ## Open details
 

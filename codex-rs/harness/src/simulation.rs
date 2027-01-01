@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 
-use crate::{Controller, Graph, Phase, Profile, RunState, Step};
+use crate::operations::{DispatchState, Managed};
+use crate::{Controller, Effect, Graph, Phase, Profile, RunState, Step};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Contract {
@@ -43,13 +44,40 @@ pub enum Action {
     Start,
     Heartbeat,
     Output,
-    Intent { tokens: u64, kind: Kind },
-    Complete { used: u64, step: Step },
-    Fail { used: u64 },
+    Intent {
+        tokens: u64,
+        kind: Kind,
+    },
+    Prepare {
+        tokens: u64,
+        kind: Kind,
+        effect: Effect,
+    },
+    Dispatch,
+    Running,
+    UnknownOutcome,
+    Revoke,
+    Settle {
+        run_id: String,
+        used: u64,
+        step: Option<Step>,
+        conflict_base: Option<String>,
+        incident: Option<(crate::Fault, crate::Response)>,
+    },
+    Complete {
+        used: u64,
+        step: Step,
+    },
+    Fail {
+        used: u64,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Reason {
+    UnknownOutcome,
+    ApprovalExpired,
+    GitConflict,
     OperationTimeout,
     SessionDeadline,
     TaskDeadline,
@@ -60,6 +88,8 @@ pub enum Reason {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Notice {
+    Incident(crate::Response),
+    Probe,
     Started,
     Advanced(Phase),
     Stopped(Reason),
@@ -74,6 +104,8 @@ pub struct Operation {
     pub tokens: u64,
     pub kind: Kind,
     pub deadline: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub managed: Option<Managed>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,6 +120,10 @@ pub struct Session {
     pub last_progress: u64,
     pub spent: u64,
     pub operation: Option<Operation>,
+    /// A runner confirmed the effect but its response could not advance the phase.
+    /// Retries can check the result without issuing the irreversible action again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmed_effect: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -106,7 +142,10 @@ pub(crate) type Notices = BTreeMap<String, Notice>;
 
 impl Action {
     pub(crate) fn settles_intent(&self) -> bool {
-        matches!(self, Self::Complete { .. } | Self::Fail { .. })
+        matches!(
+            self,
+            Self::Complete { .. } | Self::Fail { .. } | Self::Settle { .. }
+        )
     }
 }
 
@@ -135,7 +174,30 @@ impl Snapshot {
     pub(crate) fn apply(&mut self, id: &str, expected: Stamp, action: &Action) -> Result<Notices> {
         let limits = &self.profile.milestone;
         let now = self.elapsed;
-        ensure!(now < limits.max_wall_time, "milestone expired");
+        let reconciling = matches!(
+            action,
+            Action::Settle { .. } | Action::UnknownOutcome | Action::Revoke
+        );
+        ensure!(
+            reconciling || now < limits.max_wall_time,
+            "milestone expired"
+        );
+        let managed = match action {
+            Action::Prepare { effect, .. } => {
+                ensure!(self.sessions.contains_key(id), "unknown task");
+                Some(Managed::prepare(effect, id, expected, self)?)
+            }
+            _ => None,
+        };
+        // An unresolved external run can still own its slot and write paths.
+        let mut pending = Vec::new();
+        if matches!(action, Action::Start) {
+            for (key, s) in &self.sessions {
+                if s.operation.is_some() && self.graph.tasks[key].state == RunState::Paused {
+                    pending.push(key.clone());
+                }
+            }
+        }
         let reserved = self.reserved();
         let session = self.sessions.get_mut(id).context("unknown task")?;
         let mut required = session.stamp;
@@ -148,12 +210,13 @@ impl Snapshot {
         }
         ensure!(required == expected, "stale version or attempt");
         ensure!(
-            session
-                .task_start
-                .is_none_or(|t| now - t < self.profile.task.max_wall_time),
+            reconciling
+                || session
+                    .task_start
+                    .is_none_or(|t| now - t < self.profile.task.max_wall_time),
             "task expired"
         );
-        if !matches!(action, Action::Start) {
+        if !reconciling && !matches!(action, Action::Start) {
             ensure!(
                 self.graph.tasks[id].state == RunState::Active,
                 "inactive task"
@@ -162,12 +225,18 @@ impl Snapshot {
         session.stamp.version += 1;
         let notice = match action {
             Action::Start => {
+                ensure!(session.operation.is_none(), "reconciliation required");
+                ensure!(
+                    session.reason != Some(Reason::ApprovalExpired),
+                    "approval expired"
+                );
                 ensure!(self.spent < limits.max_tokens, "milestone budget exhausted");
-                self.graph.start(
+                self.graph.start_with_pending(
                     id,
                     limits
                         .max_concurrent_tasks
                         .min(limits.max_active_containers),
+                    &pending,
                 )?;
                 session.stamp.attempt += 1;
                 session.task_start.get_or_insert(now);
@@ -188,7 +257,49 @@ impl Snapshot {
                 session.last_activity = now;
                 return Ok(Notices::new());
             }
-            Action::Intent { tokens, kind } => {
+            Action::Dispatch | Action::Running => {
+                let m = session
+                    .operation
+                    .as_mut()
+                    .and_then(|op| op.managed.as_mut())
+                    .context("no managed intent")?;
+                m.state = match (action, m.state) {
+                    (Action::Dispatch, DispatchState::Prepared) => {
+                        ensure!(
+                            now - session.session_start < self.profile.session.checkpoint_deadline,
+                            "checkpoint required"
+                        );
+                        DispatchState::Permitted
+                    }
+                    (Action::Running, DispatchState::Permitted) => DispatchState::Running,
+                    _ => anyhow::bail!("invalid dispatch state"),
+                };
+                session.last_activity = now;
+                return Ok(Notices::new());
+            }
+            Action::Revoke | Action::UnknownOutcome => {
+                let task = self.graph.tasks.get_mut(id).context("unknown task")?;
+                ensure!(
+                    matches!(task.state, RunState::Active | RunState::Paused),
+                    "no active session"
+                );
+                let reason = if matches!(action, Action::Revoke) {
+                    Reason::ApprovalExpired
+                } else {
+                    let m = session
+                        .operation
+                        .as_mut()
+                        .and_then(|op| op.managed.as_mut())
+                        .context("no managed intent")?;
+                    ensure!(m.state != DispatchState::Prepared, "not dispatched");
+                    m.state = DispatchState::Unknown;
+                    Reason::UnknownOutcome
+                };
+                task.state = RunState::Paused;
+                session.reason = Some(reason);
+                Notice::Stopped(reason)
+            }
+            Action::Intent { tokens, kind } | Action::Prepare { tokens, kind, .. } => {
                 ensure!(session.operation.is_none(), "operation in progress");
                 ensure!(
                     now - session.session_start < self.profile.session.checkpoint_deadline,
@@ -209,18 +320,88 @@ impl Snapshot {
                     tokens: *tokens,
                     kind: *kind,
                     deadline: now.saturating_add(timeout),
+                    managed,
                 });
                 session.last_activity = now;
                 return Ok(Notices::new());
             }
-            Action::Complete { used, .. } | Action::Fail { used } => {
+            Action::Complete { used, .. } | Action::Fail { used } | Action::Settle { used, .. } => {
                 let op = session.operation.take().context("missing intent")?;
                 ensure!(*used <= op.tokens, "usage exceeds reservation");
                 self.spent += used;
                 session.spent += used;
                 session.last_activity = now;
-                if let Action::Complete { step, .. } = action {
-                    self.graph.advance(id, step.clone())?;
+                let mut conflict_base = None;
+                let mut revision = None;
+                let step = match (&op.managed, action) {
+                    (None, Action::Complete { step, .. }) => Some(step),
+                    (None, Action::Fail { .. }) => None,
+                    (
+                        Some(m),
+                        Action::Settle {
+                            run_id,
+                            step,
+                            conflict_base: observed,
+                            ..
+                        },
+                    ) => {
+                        ensure!(&m.run_id == run_id, "stale run");
+                        ensure!(
+                            m.state != DispatchState::Prepared
+                                || (step.is_none()
+                                    && *used == 0
+                                    && self.graph.tasks[id].state == RunState::Paused),
+                            "missing dispatch"
+                        );
+                        if let Effect::Integrate { target, .. } = &m.effect {
+                            ensure!(
+                                step.is_none() || *step == Some(Step::Merge),
+                                "invalid integration result"
+                            );
+                            ensure!(
+                                step.is_none() || observed.is_none(),
+                                "conflicting integration result"
+                            );
+                            if step.is_some() {
+                                revision = Some(target.as_str());
+                            }
+                            conflict_base = observed.as_ref();
+                        } else {
+                            ensure!(
+                                observed.is_none() && *step != Some(Step::Merge),
+                                "missing integration evidence"
+                            );
+                            if m.effect == Effect::Irreversible && step.is_some() {
+                                session.confirmed_effect = Some(m.run_id.clone());
+                            }
+                        }
+                        // Invalid or late results still carry usage and evidence of an effect.
+                        step.as_ref().filter(|step| {
+                            Graph::next_phase(self.graph.tasks[id].phase, step).is_ok()
+                        })
+                    }
+                    _ => anyhow::bail!("wrong settlement type"),
+                };
+                if let Some(base) = conflict_base {
+                    let task = self.graph.tasks.get_mut(id).context("missing task")?;
+                    self.graph.head.clone_from(base);
+                    task.base.clone_from(base);
+                    task.phase = Phase::Rework;
+                    if task.state != RunState::Paused {
+                        session.reason = Some(Reason::GitConflict);
+                        task.state = RunState::Recovering;
+                    }
+                    Notice::Stopped(session.reason.context("missing stop reason")?)
+                } else if self.graph.tasks[id].state == RunState::Paused && revision.is_none() {
+                    Notice::Stopped(session.reason.context("missing pause reason")?)
+                } else if let Some(step) = step {
+                    if revision.is_some() {
+                        self.graph.tasks.get_mut(id).context("missing task")?.state =
+                            RunState::Active;
+                        session.reason = None;
+                    }
+                    self.graph.advance_to_revision(id, step.clone(), revision)?;
+                    session.confirmed_effect = None;
                     let task = self.graph.tasks.get_mut(id).context("unknown task")?;
                     if task.phase == Phase::Accepted && !limits.allow_local_integration {
                         task.state = RunState::Finished;
@@ -228,9 +409,19 @@ impl Snapshot {
                     session.last_progress = now;
                     Notice::Advanced(self.graph.tasks[id].phase)
                 } else {
+                    let task = self.graph.tasks.get_mut(id).context("unknown task")?;
                     session.reason = Some(Reason::BackendFailure);
-                    self.graph.tasks.get_mut(id).context("unknown task")?.state =
-                        RunState::Recovering;
+                    task.state = if matches!(
+                        action,
+                        Action::Settle {
+                            incident: Some((_, crate::Response::Escalate)),
+                            ..
+                        }
+                    ) {
+                        RunState::Paused
+                    } else {
+                        RunState::Recovering
+                    };
                     Notice::Stopped(Reason::BackendFailure)
                 }
             }
@@ -270,9 +461,16 @@ impl Snapshot {
         Ok(notices)
     }
 
-    // The test backend consumes tokens only on explicit settlement. Cancelling
-    // an outstanding simulated operation therefore returns its full reservation.
     pub(crate) fn tick(&mut self, now: u64) -> Result<Notices> {
+        self.tick_clock(now, true)
+    }
+
+    /// Downtime counts toward the absolute deadlines but never as active work.
+    pub(crate) fn tick_restart(&mut self, now: u64) -> Result<Notices> {
+        self.tick_clock(now, false)
+    }
+
+    fn tick_clock(&mut self, now: u64, online: bool) -> Result<Notices> {
         ensure!(now > self.elapsed, "clock must advance");
         let mut notices = Notices::new();
         let limits = &self.profile.session;
@@ -289,7 +487,7 @@ impl Snapshot {
             let mut session_end = start.saturating_add(limits.hard_deadline);
             // Section 6.3 distinguishes active time from time waiting on the
             // model or tool. Both remain subject to the wall-clock cutoff.
-            if s.operation.is_none() {
+            if online && s.operation.is_none() {
                 session_end = session_end.min(
                     self.elapsed
                         .saturating_add(limits.max_active_time - s.active_seconds),
@@ -313,11 +511,14 @@ impl Snapshot {
                     cutoff = candidate;
                 }
             }
-            if s.operation.is_none() {
+            if online && s.operation.is_none() {
                 s.active_seconds += now.min(cutoff.0) - self.elapsed;
             }
             let notice = if now >= cutoff.0 {
-                s.operation = None;
+                // Only legacy virtual operations have no external usage to reconcile.
+                if s.operation.as_ref().is_some_and(|op| op.managed.is_none()) {
+                    s.operation = None;
+                }
                 task.state = RunState::Paused;
                 s.reason = Some(cutoff.1);
                 Notice::Stopped(cutoff.1)
@@ -329,6 +530,18 @@ impl Snapshot {
                 && now - start >= limits.soft_deadline
             {
                 Notice::SoftDeadline
+            } else if s.operation.as_ref().is_some_and(|op| op.managed.is_some()) && {
+                let t = &self.profile.task;
+                let missed = s
+                    .heartbeat
+                    .saturating_add(t.heartbeat_interval * t.missed_heartbeats_before_probe);
+                let silent = s.last_activity.saturating_add(t.inactivity_probe_after);
+                [missed, silent]
+                    .iter()
+                    .any(|at| self.elapsed < *at && *at <= now)
+            } {
+                // Recheck the runner without treating silence as a failed command.
+                Notice::Probe
             } else {
                 continue;
             };

@@ -75,3 +75,19 @@ Use a separate Rust/Tokio library to test transitions without enabling autonomou
 1 January 2027 · Accepted · Agent decision following independent review of D010
 
 When two results were prepared in parallel from the same base, the second integration could discard the first. In simulation, calculate the final revision inside the transaction using the current base. Real Git integration under D005 will require rechecking the changed tree. Progress notifications change the task version, so check the attempt number and the stored intent version at completion. Using the overall task version for completion caused a concurrent heartbeat to invalidate the result. When local integration is disabled, the simulation ends the task at ACCEPTED. Under § 6.3, the active session time budget excludes waits for tools and the model. Agent-hours have a separate definition in § 8.3.
+
+## D012. Stage 2 recovery boundary
+
+1 January 2027 · Accepted · Agent decision under D006 and D010
+
+Keep the existing single-owner controller and test clock. Give the recovery simulator exclusive access to that controller and a disposable Git repository. The mock runner supplies independent observations keyed by operation ID. A lost response cannot establish whether a command ran. Check current evidence, permissions and deadlines before scheduling again. Preserve unresolved reservations and pause ambiguous irreversible effects. Use a disposable integration ref to exercise conditional updates without moving the user's branch.
+
+Keep immutable checkpoint generations in a separate SQLite migration. Prepare internal Git refs with a private index and store sanitized evidence by digest before publishing a generation. Rebuild into a fresh directory to preserve divergent work. Keep live usage, attempts and acknowledged events authoritative even when recovering older code. Restoring a whole historical database would roll these facts back. Retain all published generations in the simulator. Revisit retention, credentials and process isolation before real workloads.
+
+## D013. Recovery after partial writes
+
+1 January 2027 · Accepted · Agent decision following independent review of D012
+
+Bind the dedicated repository and evidence directory to one database before cleanup. A second database could otherwise classify the first owner's valid snapshots as orphans. Compare the workspace to the exact generation that authorized dispatch. An intervening manual snapshot must not silently change the intended input.
+
+Record a confirmed late irreversible effect separately from the workflow phase. The next session may check the effect safely. Repeating it could duplicate work, while accepting the late result could close an incomplete review. Preserve retry decisions with failed settlements in the same journal transaction. A disconnect during later checkpoint publication previously lost the server's retry delay. Count restart downtime only against wall time.
