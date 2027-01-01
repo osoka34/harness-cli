@@ -4,7 +4,7 @@
 
 ## Objective
 
-The author supplied `~/Downloads/codex-harness-spec.md` for `harness-cli`. This specification incorporates the complete product requirements and scope by reference to [Codex Harness](codex-harness.md). Preserve the external original. The current iteration covers only stage 2 of Appendix B. Assign implementation to subagents and independent verification to different subagents.
+The author supplied `~/Downloads/codex-harness-spec.md` for `harness-cli`. This specification incorporates the complete product requirements and scope by reference to [Codex Harness](codex-harness.md). Preserve the external original. The current iteration covers only stage 3 of Appendix B. Assign implementation to subagents and independent verification to different subagents.
 
 ## Starting point
 
@@ -33,6 +33,16 @@ Build on the stage 1 simulator delivered in [PR #2](https://github.com/osoka34/h
 - Exercise checkpoint triggers, deadline handling and interruption cases from V4 and V6, including a failure between Git object creation and SQLite publication. Test first, independently review changes, resolve confirmed findings and record evidence and limitations in English.
 - Check the stage 2 changes, create an English Conventional Commit, push `feat/codex-harness-stage-2` and open a PR against `osoka34/harness-cli:main`. Verify the published revision and file list and share the link. The user handles the merge.
 - Stop after stage 2. Keep the standard CLI disconnected. Stages 3–7, real autonomous workloads, paid calls, KPI integration and changes to the external source are outside this iteration.
+
+## Stage 3 deliverables and scope
+
+Implement one isolated execution backend under § 2, Appendix B stage 3, D003 and [V2](validation.md#v2). Evaluate B first using the fork's Exec Server over private stdio. If it requires substantial rework, document the gap before implementing A. Pin the client, executor and image. Keep the selection explicit and fail closed on unsupported capabilities, binding loss or transport failure.
+
+- Use disposable local Git fixtures, separate linked task worktrees outside the main checkout and unprivileged Docker environments. Protect Git metadata, credentials, control sockets, other workers and the host. Enforce and verify CPU, memory, process, disk and network limits. Block launch when a mandatory limit cannot be met.
+- Keep the shared executor image small. Package only the executor, necessary runtime libraries and tools for the supported fixture. Keep compiler toolchains, source checkouts and build caches out of the image. Avoid multi-gigabyte Docker builders for packaging. Measure the shared image and per-container writable layer and repeat the live isolation checks.
+- Bind the task, attempt, role and session to the environment. Cover process start, stdin, streaming, status, exit, termination, file operations and owned cleanup. Preserve unfinished work. Prove a disconnect cannot cause host execution or a backend switch.
+- Verify isolation with two simultaneous tasks, revoke the old writer before a read-only reviewer handoff and run independent clean verification against the recorded revision with the worker pool full. Exercise failures, document evidence and limitations, and have independent subagents review the implementation and fixes.
+- Stop after stage 3. Leave ordinary CLI behavior unchanged. Use dummy data only. Defer the full permission engine, live autonomous workloads, second backend and metrics integration to later stages. Keep the external source unchanged.
 
 ## Open details
 

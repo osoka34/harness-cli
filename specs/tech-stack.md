@@ -13,6 +13,15 @@
 - Tests use Cargo and the existing UI snapshot checks. Verify external Git and PR
   operations with test data.
 
+## Harness fixtures
+
+The `codex-harness` crate provides the controller simulation, Git and SQLite
+recovery fixtures and an explicit [isolation API](../codex-rs/harness/src/isolation/mod.rs).
+Its Docker fixture uses the fork's separate `harness-exec` binary over private
+stdio. The standard CLI remains disconnected. Run `cargo test --locked -p codex-harness`
+from `codex-rs/`. The [live test](../codex-rs/harness/docker/README.md) requires
+a trusted pinned image and a local Linux Docker daemon with cgroup v2.
+
 ## How the current version works
 
 | Area | Current behavior |

@@ -91,3 +91,37 @@ Keep immutable checkpoint generations in a separate SQLite migration. Prepare in
 Bind the dedicated repository and evidence directory to one database before cleanup. A second database could otherwise classify the first owner's valid snapshots as orphans. Compare the workspace to the exact generation that authorized dispatch. An intervening manual snapshot must not silently change the intended input.
 
 Record a confirmed late irreversible effect separately from the workflow phase. The next session may check the effect safely. Repeating it could duplicate work, while accepting the late result could close an incomplete review. Preserve retry decisions with failed settlements in the same journal transaction. A disconnect during later checkpoint publication previously lost the server's retry delay. Count restart downtime only against wall time.
+
+## D014. Isolated execution for stage 3
+
+1 January 2027 · Accepted · Agent decision under D003
+
+Evaluate B with the fork's Exec Server library, a private stdio entrypoint and a client restricted to process and file RPCs. The fork's low-level stdio constructor and start helper are crate-private. Selecting a general CLI environment would introduce unrelated routes. Keep only the controller's binding and no local transport. Pin both ends to the same source build and require an immutable Docker image ID.
+
+The linked worktree's administrative file points to shared Git state. Keep it on the controller and export ordinary files from a verified revision. Give the implementer a bounded, private writable copy. Freeze writes before export, validate the archive and retain the original work on failure. Recreate a read-only reviewer and an independent verifier from the recorded snapshot. Reserve capacity for a verifier so worker saturation cannot block it. Record interruptions explicitly rather than assuming a detached process survived.
+
+## D015. Snapshot transport and recovery after rejection
+
+1 January 2027 · Accepted · Agent decision refining D014
+
+On OrbStack the first live run lost the working copy during export. Docker copied the underlying empty directory for a direct workspace tmpfs. A focused experiment recovered the expected file from a paused container using an anonymous local volume backed by bounded tmpfs. Use that volume and remove it with its owning container. Reject empty, unexpected or missing mounts. Keep rejected work frozen until an explicit controller discard of the exact revoked writer. Verify the durable candidate ref before removing its branch. Do not silently release a slot by deleting unrecorded work.
+
+Check the executor's provider ID against the fork protocol baseline and Linux target in addition to the trusted image ID. Source version 0.0.0 alone is ambiguous. Suppress Docker client proxy injection and check the resulting environment before starting the container.
+
+## D016. Interrupted capture and cleanup
+
+1 January 2027 · Accepted · Agent decision refining D015
+
+A temporary Git lock can interrupt capture or branch removal. Freeze before creating host staging files, publish both refs in a single transaction and remember pending checkout or cleanup work in the live controller. Retain the revoked binding across a failed discard. Retrying from the beginning after removing a container or checkout would lose the ownership evidence needed for cleanup. Keep each exported source directory only for the lifetime of its container. Require nonempty source and checks mounts.
+
+## D017. Compact executor image
+
+1 January 2027 · Accepted · User constraint and agent implementation choice under D014
+
+The user wants small containers with the tools needed for the task. The previous recipe referenced a 1,575,461,922-byte Rust image to obtain libraries already present in the pinned Debian slim base. Build the trusted Linux executable outside Docker, strip symbols and use Debian slim only to select the required utilities and runtime dependencies. Assemble the shared image from scratch. Include the utilities required for V2 and leave workload-specific tools to the corresponding workload. Do not copy a project, build cache or compiler into an executor. Treat the fixture size budget as a regression check, independent of the per-task storage policy.
+
+## D018. Project environments in stage 4
+
+1 January 2027 · Accepted for planning · User decision on timing, agent proposal for the design
+
+The user deferred project environments to stage 4. Keep the compact base from [D017](#d017-compact-executor-image) and start with separate Rust and Python profiles. A universal image would carry unused tools into every task. Installing tools per worker would repeat downloads and make clean verification harder to reproduce. Share pinned tools and immutable dependencies per profile while isolating writable outputs. Handle profile selection alongside permissions because repository files cannot authorize new tools or mounts. Revisit Node.js and custom profiles when a workload needs them.
