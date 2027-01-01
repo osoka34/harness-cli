@@ -1,130 +1,136 @@
-# Приёмка Codex Harness
+# Codex Harness acceptance
 
-[ТЗ v1.0](codex-harness.md) · [План и соответствие R1–R8](plan.md#от-требования-к-проверке) · [Решения](decisions.md) · [Границы подготовки](requirements.md)
+[Specification v1.0](codex-harness.md) · [Plan and R1–R8 mapping](plan.md#requirements-and-checks) · [Decisions](decisions.md) · [Scope](requirements.md)
 
-**V0 — [отчёт о контрольном прогоне](baseline.md).** Проверки этапа 1 приведены в V1 и V8. Результаты подготовки документов вынесены в [отдельный раздел](#проверка-документации).
+**V0 — [baseline report](baseline.md).** V1 and V8 cover stage 1 checks. A [separate section](#documentation-checks) records the documentation results. Historical checks and hashes below refer to the versions tested before the [English migration](../decisions.md#d004-english-repository-content).
 
-## Порядок испытаний
+## Test procedure
 
-Использовать временный Git-репозиторий с контрольными файлами и фиктивными секретами. Различать симуляцию с управляемыми часами, реальный Docker для каждого backend и отдельно разрешённый прогон с реальной LLM. По умолчанию тесты обходятся без платных вызовов. Недоступный обязательный сервис отмечать как BLOCKED при попытке проверки.
+Use a temporary Git repository with control files and dummy secrets. Distinguish simulations with a controlled clock, real Docker runs for each backend and a separately authorized run with a live LLM. Tests avoid paid calls by default. If a required service is unavailable when a check is attempted, mark the check BLOCKED.
 
-До работы для каждого обязательного критерия записать входы, шаги, порог, тип среды и доказательство. Результат связывать с задачей, попыткой, версией требований, деревом кандидата, версией тестов, образом, хешем артефакта, очищенной командой и кодом выхода. Для ручной проверки указывать согласованную процедуру, исполнителя и основание решения.
+Before work begins, record inputs, steps, threshold, environment type and evidence for each mandatory criterion. Link each result to the task, attempt, requirements version, candidate tree, test version, image, artifact hash, sanitized command and exit code. For a manual check, specify the agreed procedure, person performing the check and rationale for the decision.
 
-Допустимые исходы проверки — PASSED, FAILED, SKIPPED, BLOCKED. Пропущенная или заблокированная проверка требует причины и условия возврата. Отсутствующий результат остаётся ожидаемым. Любой обязательный критерий без подтверждённого PASSED оставляет приёмку открытой.
+Valid check outcomes are PASSED, FAILED, SKIPPED and BLOCKED. A skipped or blocked check needs a reason and a condition for retrying. A missing result remains pending. Acceptance remains open if any mandatory criterion lacks a confirmed PASSED result.
 
 ### V0
 
-По D008 до изменения продукта провести локальные проверки CLI и доступности инструментов. Два запуска подготовки тестовой выборки должны дать одинаковую исходную ревизию и воспроизводимые ожидаемые сбои A/B/C. Зафиксировать измерения и пропуски отдельно. Получить независимые проверки материалов этапа 0. Валидация нового профиля конфигурации относится к этапу 1 после появления валидатора.
+Under D008, check the CLI and tool availability locally before changing the product. Two runs of the sample setup must yield the same initial revision and reproducible expected A/B/C failures. Record measurements and gaps separately. Obtain independent checks of stage 0 materials. Validation of the new configuration profile belongs to stage 1 once the validator exists.
 
-1 января 2027 · Проверена [контрольная выборка](baseline_fixture.py). Два цикла `python3 -I specs/2027-01-01-codex-harness/baseline_fixture.py selftest` дали одинаковые три SHA и одинаковые последовательности статусов. Замечание независимого ревью P2 воспроизведено на пустом входе B. До исправления `token[-1]` возвращал код 2, после исправления — 1. В самопроверку добавлен этот случай.
+1 January 2027 · We verified the [baseline sample](baseline_fixture.py). Two cycles of `python3 -I specs/2027-01-01-codex-harness/baseline_fixture.py selftest` produced the same three SHAs and status sequences. We reproduced independent review finding P2 on empty input for B. Before the fix, `token[-1]` produced exit code 2. After the fix, it produced 1. The self-test now includes this case.
 
-- **PASSED** — [50 выбранных тестов](baseline.md#штатные-тесты) в контрольной сборке после повторного запуска с доступом к localhost. Пройдены прямые проверки CLI на тестовом Git-репозитории и локальная команда через Exec Server stdio.
-- **PASSED при повторе** — [Docker API ответил через OrbStack](baseline.md#повторная-проверка-docker) с разрешённым доступом к сокету. Клиент и сервер 29.10.2. Запуск контейнеров не проверялся.
-- **Без измерения** — у четырёх KPI нет сопоставимой выборки с независимой приёмкой агентных задач. Пропуски и [порядок измерения](baseline.md#как-получить-пропущенные-измерения) зафиксированы согласно приложению B.
-- **Независимая проверка** — один субагент проверил скрипт, другой сверил отчёт, карту форка и критерии с исходниками тестов. После замечаний уточнены правила учёта интервалов, разрешения на команды, ветки сжатия, поведение stdio, выбор окружения и границы выводов по тестам. Отдельная проверка валидатора перенесена к V1. Оба субагента повторно проверили исправления статически. Исполняемые проверки проводились отдельно.
+- **PASSED** — [50 selected tests](baseline.md#existing-tests) on the reference build after rerunning with localhost access. Direct CLI checks on a test Git repository and a local command through Exec Server stdio passed.
+- **PASSED on retry** — [the Docker API responded through OrbStack](baseline.md#docker-retry) with socket access granted. Both client and server reported 29.10.2. Container startup was outside the check.
+- **Unmeasured** — the four KPIs lack a comparable sample of agent tasks with independent acceptance. The gaps and [measurement procedure](baseline.md#how-to-collect-the-missing-measurements) are recorded per Appendix B.
+- **Independent review** — one subagent checked the script. Another compared the report, fork map and criteria against the test sources. Their findings led to clarifications about interval accounting, command permissions, compaction paths, stdio behavior, environment selection and the scope of test conclusions. The separate validator check moved to V1. Both subagents repeated static review of the fixes. Executable checks ran separately.
 
-**Обычный режим и исходная выборка.** При выключенном milestone повторить запрос, Plan, согласование, продолжение в чате, новое открытие проекта, ревью и отмену. Сверить промпты, авторизацию, доступные инструменты и пользовательские правки с исходной ревизией. Сохранить тестовые диалоги без секретов, состояние Git и исходные показатели для тех же задач.
+**Standard mode and baseline sample.** With milestone mode disabled, repeat a request, Plan mode, approval, continuation in chat, reopening the project, review and cancellation. Compare prompts, authentication, available tools and user edits with the starting revision. Save test conversations without secrets, Git state and baseline metrics for the same tasks.
 
-**Перед публикацией этапа 0.** Повторный запуск `selftest` воспроизвёл те же три SHA и результаты обоих циклов. Проверены 119 относительных ссылок в документах этапа и дорожной карте. SHA-256 исходного ТЗ соответствует D001, SHA-256 проверенного скрипта — `b0b84ae0057913c9d472637dca1bf4fa42ad1af633ccca76073592ddabe3f96e`.
+**Before stage 0 publication.** Rerunning `selftest` reproduced the same three SHAs and outcomes in both cycles. We checked 119 relative links in the stage documents and roadmap. The original specification's SHA-256 matched D001. The verified script's SHA-256 was `b0b84ae0057913c9d472637dca1bf4fa42ad1af633ccca76073592ddabe3f96e`.
 
 ### V1
 
-**Этап 1.** [Результаты симуляции](#регрессии-симуляции-v1). Временная SQLite и управляемое время. Ожидаем один переход, одно событие и одно уведомление даже при повторной доставке. Ошибка записи откатывает все три, устаревшие версия и попытка ничего не меняют. После повторного открытия видны история и необработанные сообщения. При конкуренции за последний резерв проходит один запрос, завершение списывает фактический расход один раз. Проверяем каждый шаг до MERGED с тестовым исполнителем, остановку на ближайшем пределе и независимость A/B при ожидании C. Для V8 используем только искусственные данные. Реальные полномочия, снимки, процессы и интеграция Git остаются на последующие этапы.
+**Stage 1.** See the [simulation results](#v1-simulation-regressions). Use a temporary SQLite database and controlled time. Expect one transition, one event and one notification even after redelivery. A write failure rolls back all three. Stale versions and attempts change nothing. Reopening the database exposes the history and unprocessed messages. Only one request wins the last reservation. Completion charges actual usage once. Check every step through MERGED with a test backend, stopping at the earliest limit and independent execution of A and B while C waits. Use only synthetic data for V8. Real permissions, snapshots, processes and Git integration remain for later stages.
 
-**Конфигурация этапа 1.** Проверить отказ конфигурации с неизвестными полями, отрицательными лимитами, неверными единицами или нарушенным порядком сроков.
+**Stage 1 configuration.** Verify rejection of unknown fields, negative limits, invalid units and deadlines in the wrong order.
 
-**Роли и зависимости.** Передать граф с циклом, затем с неизвестным предшественником. Контроллер отклоняет оба. На допустимом графе из сквозного прогона проверить лимит слотов, пересечения путей и независимое продолжение B. В интервале ожидания Main Agent подать только heartbeat и вывод компилятора. Счётчик его запросов к LLM остаётся прежним. Значимое событие пробуждает агента с краткой сводкой и ссылкой на детали. Сверить журнал назначений, версию спеки у трёх ролей и курсор после рестарта.
+**Roles and dependencies.** Submit a graph with a cycle, then one with an unknown predecessor. The controller rejects both. With the valid graph from the end-to-end run, check the slot limit, overlapping paths and independent progress of B. While the Main Agent waits, send only heartbeats and compiler output. Its LLM request count remains unchanged. A significant event wakes the agent with a short summary and a link to details. Check the assignment log, specification version for all three roles and cursor after restart.
 
 ### V2
 
-**Изоляция и смена роли.** На A и B по отдельности проверить подготовку, привязку, процессы, stdin, поток вывода, код выхода, файлы, статус, остановку и очистку. Два воркера изменяют одноимённый файл и видят каждый свою версию. Контрольные файлы за границами недоступны для записи. Проверить отсутствие доступа к общей Git-базе, основному checkout, домашнему каталогу хоста, сокетам управления и чужой сессии.
+**Isolation and role changes.** For A and B separately, check setup, binding, processes, stdin, streaming output, exit code, files, status, termination and cleanup. Two workers edit files with the same name and each sees its own version. Control files outside the allowed boundaries cannot be written. Verify that workers cannot access the shared Git database, main checkout, host home directory, control sockets or another worker's session.
 
-Проверить фактические лимиты CPU, памяти, диска, процессов и сети. При неподдерживаемом обязательном лимите запуск блокируется. Оборвать RPC и передать неверную привязку. По контрольному файлу и журналу убедиться, что нет запуска на хосте или смены backend. После передачи роли старый процесс лишён записи, Reviewer читает снимок. Подложить зависимость только в рабочий контейнер. Чистая сборка выявляет её отсутствие даже при занятом пуле. После сбоя незавершённое сохраняется, при очистке чужие ресурсы остаются.
+Verify actual CPU, memory, disk, process and network limits. An unsupported mandatory limit blocks startup. Cut the RPC connection and supply an invalid binding. Use a control file and the log to confirm that neither host execution nor a backend switch occurs. After role handoff, the old process loses write access and the Reviewer reads the snapshot. Install a dependency only in the worker container. A clean build detects its absence even when the pool is full. Unfinished work survives a failure and cleanup leaves other workers' resources intact.
 
 ### V3
 
-**Разрешения.** Согласовать один раз. Выполнить десять чтений и рестарт без дополнительных запросов. Пройти ролевую матрицу § 3.1 через команды, файловые API, патчи, терминал, вложенные инструменты, MCP, плагины, hooks и браузер. Неподконтрольные каналы отключены. Попытка изменить утверждённые тесты, выбрать чужую среду или запрещённый адрес получает DENY до исполнения.
+**Permissions.** Approve once. Perform ten reads and a restart without additional prompts. Exercise the role matrix in § 3.1 through commands, file APIs, patches, the terminal, nested tools, MCP, plugins, hooks and the browser. Disable channels outside policy control. Attempts to modify approved tests, select another worker's environment or use a forbidden address receive DENY before execution.
 
-Запрос допустимого расширения возвращает REQUIRE_APPROVAL с изменением прав, затронутыми задачами и сроком. Дубликат не создаёт второго запроса. При отказе действуют прежние границы. Отозвать разрешение в ходе операции, затем восстановиться из старого снимка при истёкшем сроке. Запрещённая работа прекращена. Журнал содержит версию политики и причины без секретов. Локальная интеграция не открывает push, защищённое слияние или deployment.
+A request for an allowable extension returns REQUIRE_APPROVAL with the permission changes, affected tasks and expiration. A duplicate creates no second request. Denial leaves the previous boundaries in effect. Revoke approval during an operation, then recover from an old snapshot after expiration. Prohibited work stops. The log contains the policy version and reasons without secrets. Local integration grants no permission to push, merge into a protected branch or deploy.
 
 ### V4
 
-**Восстановление.** Прервать процесс после записи намерения до отправки, после внешнего эффекта до сохранения результата, во время ревью и при обновлении ветки. Подать дубликат события и запоздалый результат старой попытки. Сверить SQLite, outbox, внешний run ID, Git ref, число запусков, списаний и коммитов. Живая операция не стартует повторно, неизвестный необратимый результат приводит к паузе, незавершённое ревью остаётся открытым. При потере Main Agent выдаёт команды только один владелец.
+**Recovery.** Interrupt the process after recording an intent but before dispatch, after an external effect but before saving the result, during review and during a branch update. Submit a duplicate event and a late result from an old attempt. Reconcile SQLite, the outbox, external run ID, Git ref and counts of launches, charges and commits. An active operation never starts a second time. An unknown outcome of an irreversible action causes a pause. An unfinished review remains open. If the Main Agent is lost, only one owner issues commands.
 
-Отдельно воспроизвести обрезанный ответ, некорректный вызов, переполнение контекста, 429/5xx, timeout, обрыв RPC, OOM, потерю Reviewer и конфликт Git. Ожидаемые действия определяет [§ 4.3](codex-harness.md#43-алгоритм-обработки-сбоя). Проверить различие heartbeat, активности и прогресса на долгой команде без вывода.
+Separately reproduce a truncated response, invalid call, context overflow, 429/5xx, timeout, RPC disconnect, OOM, loss of the Reviewer and a Git conflict. [Section 4.3](codex-harness.md#43-failure-handling) defines the expected actions. Test the distinction between heartbeat, activity and progress on a long command without output.
 
 ### V5
 
-**Приёмка кандидата.** Зафиксировать сценарий Reviewer до выдачи отчёта Implementer. RED воспроизводит целевой дефект на базе. Ошибка среды блокирует проверку, уже зелёная база требует пересмотра необходимости правки. После GREEN и каждого изменения дерева повторить обязательные проверки. Сверить независимое ревью и чистый запуск с одним кандидатом.
+**Candidate acceptance.** Record the Reviewer's scenario before releasing the Implementer's report. RED reproduces the target defect on the base. An environment error blocks the check. If the base is already green, reassess whether a change is needed. Repeat mandatory checks after GREEN and after every tree change. Verify that the independent review and clean run concern the same candidate.
 
-По очереди исключать обязательную проверку, подставлять старую ревизию, изменённый набор, чужой артефакт, открытый блокирующий дефект и незавершённое ревью. Каждый случай исключает ACCEPTED. Столкнуть две успешно проверенные задачи при слиянии. Проверить повторную сборку результата при смене базы, повторное ревью после правки кода и условное обновление ветки по ожидаемому старому SHA. Записать проверенное дерево и итоговый SHA отдельно.
+Try each case separately. Omit a mandatory check, supply an old revision, change the test suite, use another candidate's artifact, leave a blocking defect open or leave the review unfinished. Each case prevents ACCEPTED. Force a merge conflict between two successfully verified tasks. Check that the result is rebuilt when the base changes, code changes receive another review and the branch update is conditional on the expected old SHA. Record the verified tree and final SHA separately.
 
 ### V6
 
-**Снимки и сроки.** Прервать запись между созданием Git-объекта и публикацией указателя в SQLite. Удалить одноразовый контейнер и сессию, повредить последний снимок, повторить для Main Agent и обрыва связи при сохранении. Восстановить предыдущий валидный снимок, сверить хеши, курсор, незаконченные операции, следующий шаг и фактический расход. Устаревшие смысловые сведения отмечены. Включить в пример новый, изменённый и удалённый файлы. Проверить сохранность расходящихся изменений, HEAD и индекса пользователя.
+**Snapshots and deadlines.** Interrupt a write between Git object creation and publication of the pointer in SQLite. Remove the disposable container and session, corrupt the latest snapshot and repeat for the Main Agent and for disconnection during a save. Restore the previous valid snapshot. Check hashes, cursor, unfinished operations, next step and actual usage. Flag stale semantic information. Include a new file, a changed file and a deleted file. Verify that the user's divergent changes, HEAD and index survive.
 
-На управляемых часах проверить триггеры § 6.2, включая compaction и смену роли. При профиле приложения A проверить снимок при изменениях за 15 активных минут, предупреждение на 45-й минуте, запрет новых долгих действий и запрос снимка на 55-й, остановку сессии и потомков на 60-й даже при молчащей модели. Более ранний внешний предел имеет приоритет.
+Use a controlled clock to check the triggers in § 6.2, including compaction and role changes. With the Appendix A profile, verify a snapshot after 15 active minutes with changes, a warning at minute 45, a ban on new long actions and a snapshot request at minute 55, and termination of the session and its descendants at minute 60 even if the model remains silent. Any earlier external limit takes precedence.
 
 ### V7
 
-**Остановка и бюджет.** Проверить в порядке § 7.2 критический риск, выполненный контракт, внешний блокер, исчерпание и исправление. Обоснованное подозрение на CRITICAL останавливает затронутую работу с PENDING_VALIDATION до подтверждения. MAJOR возвращает ревизию на исправление. MINOR и SUGGESTION при выполненных обязательствах оставляют приёмку с первого раза. Подготовка RED и технические повторы не расходуют раунды ревью.
+**Stopping and budget.** Test critical risk, a fulfilled contract, an external blocker, exhaustion and remediation in the order specified by § 7.2. Credible suspicion of a CRITICAL issue pauses affected work with PENDING_VALIDATION until verification. MAJOR sends the revision back for correction. MINOR and SUGGESTION preserve first-pass acceptance when all obligations are met. RED preparation and technical retries consume no review rounds.
 
-На стартовом профиле проверить предел первого и трёх повторных вердиктов, три одинаковые ошибки или пять последовательных отказов без прогресса. Ожидается пауза STUCK при зацикливании. Изменившийся полезный результат не считается повторением ошибки. Два воркера одновременно резервируют последний доступный бюджет. Сумма разрешённых расходов остаётся в пределах лимита даже после рестарта. Проверка последней правки возможна только при оставшихся времени и бюджете проверок.
+With the default profile, test the limit of one initial verdict and three repeat verdicts, three identical errors or five consecutive failures without progress. A loop should put the task in PAUSED with reason STUCK. A changed, useful result does not count as a repeated error. Have two workers simultaneously reserve the remaining budget. Total authorized spending stays within the limit even after a restart. Verify the last fix only if both time and verification budget remain.
 
 ### V8
 
-По [D009](decisions.md#d009-интеграция-метрик-в-конце-разработки) на этапе 1 проверяем только контрольный пример на искусственных событиях. На этапе 6 проверяем интеграцию по журналу реальных запусков и работу экспорта. На этапе 7 сравниваем исходный CLI и пилот при одинаковых условиях.
+Under [D009](decisions.md#d009-metrics-integration-at-the-end-of-development), stage 1 checks only the reference example on synthetic events. Stage 6 checks integration against the log of real runs and verifies exports. Stage 7 compares the original CLI and the pilot under identical conditions.
 
-**Метрики.** Пересчитать журнал и экспорт JSONL с одинаковой выборкой. Для [контрольного примера § 8.3](codex-harness.md#83-четыре-базовых-kpi) ожидать следующие значения.
+**Metrics.** Recalculate the metrics from the log and the JSONL export using the same sample. Expect the following values for the [reference example in § 8.3](codex-harness.md#83-four-core-kpis).
 
-| Показатель | Вход | Результат |
+| Metric | Input | Result |
 | --- | --- | --- |
-| Время на принятую задачу | 4 часа, 8 принятых из 10 | 30 минут, 2 открыты |
-| Приёмка с первого раза | 6 из 9 дошедших до ревью | 66,7% |
-| Доля исправлений | 3 из 12 активных агент-часов | 25% |
-| Автономность | 12 агент-часов, 2 содержательных вмешательства | 6 агент-часов на вмешательство |
-| Автономность без вмешательств | 4 непрерывных часа по часам | 4 часа |
+| Time per accepted task | 4 hours, 8 accepted out of 10 | 30 minutes, 2 open |
+| First-pass acceptance | 6 of 9 tasks that reached review | 66.7% |
+| Rework share | 3 of 12 active agent-hours | 25% |
+| Autonomy | 12 agent-hours, 2 substantive interventions | 6 agent-hours per intervention |
+| Autonomy without interventions | 4 uninterrupted hours of wall-clock time | 4 hours |
 
-Повтор события и внутренняя декомпозиция не меняют итог. При пустых знаменателях первых трёх KPI выводится «нет данных». Перекрытия одного агента объединяются. Кешированные токены в составе входных учитываются однократно. Проверить все семь групп § 8.2, разницу между нулём, оценкой и пропуском, связь трассировок после рестарта и доступ к хронологии из панели. Отключить экспортер и заполнить буфер. Работа продолжается, пропуски видны. Контрольный секрет отсутствует в журнале, JSONL, метках и трассировках.
+Duplicate events and internal task decomposition leave the result unchanged. Display “no data” for the first three KPIs when their denominators are empty. Merge overlapping intervals for the same agent. Count cached tokens included in input tokens only once. Check all seven groups in § 8.2, the distinction between zero, estimates and missing values, trace continuity after restart and access to the timeline from the dashboard. Disable the exporter and fill the buffer. Work continues and gaps remain visible. The test secret appears nowhere in the log, JSONL, labels or traces.
 
-## Сквозной прогон
+## End-to-end run
 
-1. **Одна задача.** На временном репозитории предложенный пример — добавить обработку пустого ввода в маленькую тестовую функцию с заранее согласованным результатом. Зафиксировать RED на базе, защитить тест, получить GREEN, независимый вердикт, чистую проверку и локальную интеграцию. Проследить цепочку от критерия до итогового SHA.
-2. **Пара и зависимость.** В новом тестовом milestone один раз согласовать независимые A и B и зависимую от A задачу C. Прервать A до ревью. Пока C ждёт, вернуть B с MAJOR, сохранить регрессию и перепроверить исправление со смежным входом. Оставить SUGGESTION в backlog без дополнительного раунда.
-3. **Восстановление.** Прервать Main Agent. Сверить владельца, очередь и расход. Восстановить A из снимка, интегрировать один раз и только затем запустить C на базе с изменениями A. Воспроизвести смену SHA после ревью и конфликт базы.
-4. **Неполный результат.** В отдельном прогоне оставить две из 17 обязательных групп недоступными. В отчёте видны 15 пройденных, две причины блокировки и условия возврата. Итог открыт. Повторить критические проверки V2–V3 и отсечку бюджета для обоих backend.
+1. **One task.** In a temporary repository, the proposed example adds empty-input handling to a small test function with a result agreed in advance. Record RED on the base, protect the test, obtain GREEN, an independent verdict and a clean check, then integrate locally. Trace the criterion through to the final SHA.
+2. **Pair and dependency.** In a new test milestone, approve independent A and B and dependent C, which requires A, in a single request. Interrupt A before review. While C waits, return B with MAJOR, retain the regression test and recheck the fix with a related input. Leave a SUGGESTION in the backlog without another round.
+3. **Recovery.** Interrupt the Main Agent. Reconcile ownership, queue and usage. Restore A from a snapshot, integrate it once and only then start C on a base containing A's changes. Reproduce a SHA change after review and a base conflict.
+4. **Incomplete result.** In a separate run, leave two of 17 mandatory groups unavailable. The report shows 15 passes, two reasons for blocking and conditions for retrying. The overall result remains open. Repeat the critical V2–V3 checks and budget cutoff for both backends.
 
-## Сдача
+## Delivery
 
-Показать покрытие R1–R8 с файлами, ревизиями и тестами. Приложить инструкцию по сборке, миграциям, настройке ролей, запуску, статусу, восстановлению, отмене, очистке и возврату к обычному CLI. Включить примеры milestone, политики и отчёта, результаты A и B по статусам, сравнение KPI, затрат и дефектов с исходной выборкой, риски и недоступные проверки. ACCEPTED относится к кандидату, MERGED к локальной интеграции. COMPLETED допустим при выполнении всего согласованного контракта, включая общие проверки.
+Show coverage of R1–R8 with files, revisions and tests. Include instructions for building, migrations, role configuration, startup, status checks, recovery, cancellation, cleanup and returning to the standard CLI. Provide example milestones, policies and reports, results by status for A and B, a comparison of KPIs, costs and defects against the baseline sample, risks and unavailable checks. ACCEPTED applies to a candidate. MERGED applies to local integration. COMPLETED requires fulfillment of the entire agreed contract, including shared checks.
 
-## Проверка документации
+## Documentation checks
 
-Статическая сверка кода и тестов проведена на ревизии из [карты форка](plan.md#карта-форка). В [тестах выбора окружения](../../codex-rs/core/src/environment_selection_snapshot_tests.rs) проверяются привязки при смене конфигурации, в [тестах реестра](../../codex-rs/core/src/tools/registry_tests.rs) — доступ к сведениям об окружении до согласования, в [клиенте Exec Server](../../codex-rs/exec-server/src/client.rs) есть тест инициализации stdio. Проверки milestone остаются открытыми.
+We inspected code and tests statically at the revision in the [fork map](plan.md#fork-map). The [environment selection tests](../../codex-rs/core/src/environment_selection_snapshot_tests.rs) cover bindings across configuration changes. The [registry tests](../../codex-rs/core/src/tools/registry_tests.rs) cover access to environment information before approval. The [Exec Server client](../../codex-rs/exec-server/src/client.rs) includes a stdio initialization test. Milestone checks remain open.
 
-Результаты от 1 января 2027 года
+Results from 1 January 2027, before the repository translation
 
-- `cmp` подтвердил побайтовое совпадение исходника и копии. SHA-256 совпадает с D001.
-- В пяти документах функции и дорожной карте проверены 82 относительные ссылки, включая 29 ссылок на заголовки. Все локальные цели найдены.
-- Для каждого раздела 1–8 проверено наличие исходной приёмки и связи R → V с записью в журнале решений. План содержит этапы 0–7.
-- Ruby YAML и JSON успешно разобрали два примера YAML, объект JSON и все строки примера JSONL. Синтаксическая проверка не подтверждает поддержку профиля штатным CLI.
-- Арифметическая сверка примера V8 дала 30 минут, 66,7%, 25% и 6 агент-часов на вмешательство. Воспроизведение из журнала предстоит проверить при реализации.
-- Изменения ограничены документацией. Тесты Rust, Docker и реальные сессии модели в эту проверку не входили.
+- `cmp` confirmed that the original source and the initial repository copy were byte-for-byte identical. The SHA-256 matched [D001](decisions.md#d001-relationship-to-the-original-specification). The repository now carries the English translation and the external original remains unchanged.
+- We checked 82 relative links across five feature documents and the roadmap, including 29 links to headings. All local targets existed.
+- For each section from 1 through 8, we checked the original acceptance criteria and an R → V mapping with a corresponding decision log entry. The plan includes stages 0–7.
+- Ruby YAML and JSON parsed two YAML examples, the JSON object and every line of the JSONL example. Syntax checks alone cannot confirm profile support in the standard CLI.
+- Arithmetic checks of the V8 example yielded 30 minutes, 66.7%, 25% and 6 agent-hours per intervention. Reproduction from the log remains to be tested during implementation.
+- This change covered documentation only. Rust tests, Docker and real model sessions were outside this check.
 
-### Проверка публикации этапа 1
+### Stage 1 publication check
 
-Сверить сообщение коммита с [D003 проекта](../decisions.md#d003-язык-сообщений-коммитов). В открытом PR должны совпасть локальная и опубликованная ревизии, список файлов и целевая ветка `main`.
+Check the commit message against [project D003](../decisions.md#d003-commit-message-language). Verify that the published PR matches the local revision and file list and targets `main`. [PR #2](https://github.com/osoka34/harness-cli/pull/2) merged into `main`.
 
-### Регрессии симуляции V1
+### V1 simulation regressions
 
-Контрольные случаи после независимой проверки. Две интеграции от общей исходной базы должны сохранить обе задачи. Heartbeat, вывод и предупреждение между намерением и результатом сохраняют возможность однократного списания. При запрете интеграции после ACCEPTED не возникает нового намерения. Исчерпание бюджета освобождает слот. Ожидание исполнителя ограничено сроком операции и внешними сроками, активное время учитывается отдельно.
+Independent review identified several regression cases. Two integrations from a common base must preserve both tasks. Heartbeats, output and warnings between intent and result must preserve the ability to charge once. When integration is prohibited after ACCEPTED, no new intent is created. Budget exhaustion releases the slot. The operation deadline and external deadlines bound waits for the executor. Active time is counted separately.
 
-**1 января 2027 · Этап 1 пройден в симуляции.** База `c994e19fc7f3f23720ca2e8da2eba9a5a26da6d0`. Использовали временные каталоги и отдельную базу на один milestone. Запуск из `codex-rs/`.
+**1 January 2027 · Stage 1 passed in simulation.** Base `c994e19fc7f3f23720ca2e8da2eba9a5a26da6d0`. Tests used temporary directories and a separate database for one milestone. Commands ran from `codex-rs/`.
 
-- `cargo test --locked --offline -p codex-harness` — 24 теста прошли. Дополнительно десять последовательных запусков с `--lib` дали по 24 успешных результата.
-- `cargo test --locked --offline -p codex-state --lib` — 250 тестов существующего слоя хранения прошли.
-- `cargo clippy --locked --offline --all-targets -p codex-harness --no-deps -- -D warnings` и `cargo fmt --check -p codex-harness` прошли. Стабильный rustfmt предупредил о неподдерживаемой настройке группировки импортов.
-- Первоначальная проверка не компилировалась без API контроллера. После первых 16 успешных тестов независимые ревьюеры нашли дополнительные случаи. На прежней реализации пять регрессий воспроизведены тестами. Получили `base+B` вместо `base+A+B`, конфликт версий после heartbeat, лишнюю операцию после ACCEPTED, занятый слот при исчерпании бюджета и преждевременную остановку при ожидании модели. После исправления все пять тестов прошли. Устранили также зависимость проверки уведомлений от порядка пробуждения. Три субагента повторно проверили изменения статически.
-- В сценарии одной задачи проверены семь подтверждённых намерений до MERGED. Повторное открытие воспроизводит назначения трёх ролей с общей версией требований и политики, подтверждённый курсор и расход. Инъекция отказа записи outbox оставила состояние и журнал без изменений. Два конкурента на последний резерв получили одно разрешение. Результат просроченной попытки не списывает новый резерв.
-- Управляемое время проверено на 45, 55 и 60 минутах. В симуляции потребление токенов происходит при явной фиксации результата. Прерванная виртуальная операция освобождает весь резерв. При реальном исполнении понадобится сверка неизвестного расхода по D006.
-- Профиль прочитан из приложения A. V8 проверен на искусственных событиях без сбора телеметрии. Штатный CLI не подключён к библиотеке. Реальные Git-слияния, процессы, Docker, вызовы модели и восстановление после аварии в эти тесты не входили. Сборка Bazel не запускалась, в окружении отсутствуют Bazel и Bazelisk.
+- `cargo test --locked --offline -p codex-harness` — 24 tests passed. Ten additional consecutive runs with `--lib` each produced 24 passes.
+- `cargo test --locked --offline -p codex-state --lib` — 250 existing storage layer tests passed.
+- `cargo clippy --locked --offline --all-targets -p codex-harness --no-deps -- -D warnings` and `cargo fmt --check -p codex-harness` passed. Stable rustfmt warned that the import grouping setting was unsupported.
+- The initial check failed to compile without the controller API. After the first 16 tests passed, independent reviewers identified additional cases. Tests reproduced five regressions on the previous implementation. We saw `base+B` instead of `base+A+B`, a version conflict after a heartbeat, an extra operation after ACCEPTED, a slot still occupied after budget exhaustion and a premature stop while waiting for the model. All five tests passed after the fixes. We also removed the notification test's dependency on wake-up order. Three subagents repeated static review of the changes.
+- The single-task scenario verified seven confirmed intents through MERGED. Reopening restored the assignments of three roles with a shared requirements and policy version, the confirmed cursor and usage. An injected outbox write failure left state and log unchanged. Only one of two contenders received the final reservation. A result from an expired attempt does not charge a new reservation.
+- Tests exercised controlled time at 45, 55 and 60 minutes. The simulation charges tokens when a result is explicitly recorded. An interrupted virtual operation releases the entire reservation. Real execution will require reconciliation of unknown usage under D006.
+- The tests read the profile from Appendix A. V8 used synthetic events without telemetry collection. The standard CLI remains disconnected from the library. Real Git merges, processes, Docker, model calls and crash recovery were outside these tests. The Bazel build was not run because the environment lacked both Bazel and Bazelisk.
+
+## Repository language checks
+
+Verify English repository content, English fixed labels, user-language chat and approval summaries, valid links, equivalent test fixtures and intact Appendix A settings. Recheck all affected tests. Record any unavailable checks separately.
+
+On 1 January 2027 the external source matched the original SHA-256 digest `703f4b3ac3ee1f68cbc908e3fe0baa88713b0f6adcc7c817d0cef47abef7946b`. The English copy retained all 38 headings, 85 table lines, nine checklist items and the original URLs. Appendix A YAML was byte-for-byte identical. Independent review found no change in meaning. All three harness profile tests passed. See the [workflow validation](../2026-12-15-spec-workflow/validation.md#english-repository-defaults) for the other checks and their limits.

@@ -623,13 +623,13 @@ fn shell_environment_policy_filters_overlay_merges_unicode_keys_case_insensitive
     let mut base = parse_toml(
         r#"
 [shell_environment_policy.filters]
-"СЕКРЕТ_*" = "exclude"
+"ΑΒΓ_*" = "exclude"
 "#,
     );
     let overlay = parse_toml(
         r#"
 [shell_environment_policy.filters]
-"секрет_*" = "include"
+"αβγ_*" = "include"
 "#,
     );
 

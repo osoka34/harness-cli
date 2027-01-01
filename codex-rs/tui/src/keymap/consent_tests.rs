@@ -18,17 +18,18 @@ fn consent_actions_reject_ambiguous_unicode_strokes() {
         ("chat", "next_permission_mode"),
         ("chat", "previous_permission_mode"),
     ] {
+        // Russian layouts map physical N and C to Cyrillic small te and es.
         for spec in [
-            "т",
-            "shift-т",
-            "alt-т",
-            "super-т",
-            "ctrl-с",
-            "ctrl-shift-с",
-            "ctrl-alt-с",
-            "ctrl-x ctrl-с",
-            "ctrl-с x",
-            "leader ctrl-с",
+            "\u{0442}",
+            "shift-\u{0442}",
+            "alt-\u{0442}",
+            "super-\u{0442}",
+            "ctrl-\u{0441}",
+            "ctrl-shift-\u{0441}",
+            "ctrl-alt-\u{0441}",
+            "ctrl-x ctrl-\u{0441}",
+            "ctrl-\u{0441} x",
+            "leader ctrl-\u{0441}",
         ] {
             let config = toml::from_str(&format!("[{context}]\n{action} = '{spec}'"))
                 .expect("Unicode syntax is valid");
@@ -48,7 +49,7 @@ fn consent_actions_reject_ambiguous_unicode_strokes() {
             format!("[{context}]\n")
         };
         let config = toml::from_str(&format!(
-            "[global]\nleader = ['ctrl-x', 'ctrl-с']\n{section}{action} = 'leader y'"
+            "[global]\nleader = ['ctrl-x', 'ctrl-\u{0441}']\n{section}{action} = 'leader y'"
         ))
         .expect("valid leader syntax");
         let error = RuntimeKeymap::from_config(&config)
@@ -60,10 +61,10 @@ fn consent_actions_reject_ambiguous_unicode_strokes() {
 #[test]
 fn unicode_control_bindings_remain_available_outside_consent() {
     for config in [
-        "[list]\nmove_down = 'ctrl-с'",
-        "[composer]\nhistory_search_previous = 'ctrl-с'",
-        "[global]\ntoggle_raw_output = 'ctrl-с'",
-        "[global]\nleader = 'ctrl-с'\n[composer]\nhistory_search_previous = 'leader h'",
+        "[list]\nmove_down = 'ctrl-\u{0441}'",
+        "[composer]\nhistory_search_previous = 'ctrl-\u{0441}'",
+        "[global]\ntoggle_raw_output = 'ctrl-\u{0441}'",
+        "[global]\nleader = 'ctrl-\u{0441}'\n[composer]\nhistory_search_previous = 'leader h'",
         "[list]\naccept = 'alt-y'",
         "[approval]\napprove = 'alt-y'",
     ] {

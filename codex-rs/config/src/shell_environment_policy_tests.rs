@@ -95,8 +95,8 @@ fn shell_environment_policy_rejects_unicode_case_variant_filters_within_layer() 
     let error = toml::from_str::<ShellEnvironmentPolicyToml>(
         r#"
 [filters]
-"СЕКРЕТ_*" = "exclude"
-"секрет_*" = "include"
+"ΑΒΓ_*" = "exclude"
+"αβγ_*" = "include"
 "#,
     )
     .expect_err("Unicode case-variant filters in one layer should be rejected");

@@ -346,14 +346,14 @@ mod tests {
     #[test]
     fn next_offset_preserves_utf8_across_page_boundaries() {
         let prefix = "A".repeat(PAGE_BYTES - 1);
-        let text = format!("{prefix}Я");
+        let text = format!("{prefix}é");
         assert_eq!(
             page(text.as_bytes(), 40),
             format!("next_offset={}\n{prefix}", 40 + prefix.len())
         );
         assert_eq!(
             page(&text.as_bytes()[prefix.len()..], 40 + prefix.len()),
-            "Я"
+            "é"
         );
     }
 

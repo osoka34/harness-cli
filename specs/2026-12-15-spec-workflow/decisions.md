@@ -1,160 +1,170 @@
-# Решения по работе со спецификациями
+# Spec workflow decisions
 
-[Требования](requirements.md) · [План](plan.md) · [Приёмка](validation.md) · [Общие решения](../decisions.md)
+[Requirements](requirements.md) · [Plan](plan.md) · [Validation](validation.md) · [Project decisions](../decisions.md)
 
-## D001. Предложения только по пробелам в спеке
+## D001. Proposals only for gaps in the spec
 
-16 декабря 2026 · Принято · Выбор пользователя
+16 December 2026 · Accepted · User decision
 
-Агент начинает с действующих требований и решений. Если спеки нет, он готовит
-черновик по проекту. Для существенного пробела предлагает конкретный вариант с
-обоснованием и возможными альтернативами. Если выбор уже сделан, переходит к плану.
+The agent starts with the current requirements and decisions. If there is no spec,
+it drafts one based on the project. For each significant gap, it proposes a concrete
+option, explains why and offers alternatives where possible. If the decisions are
+already in place, it moves on to the plan.
 
-Изначально рассматривали последовательность вопросов в духе Grill Me. Она заставляет
-пользователя заново проговаривать то, что уже известно из документов. Взяли за основу
-[методику lplan](https://github.com/lucasmeijer/lucas-skills/blob/main/skills/lplan/SKILL.md).
-Число предложений зависит от открытых решений. Фиксированная квота провоцировала бы
-лишние обсуждения при простых изменениях.
+We initially considered a series of questions in the style of Grill Me. This would
+make users repeat information already in the documents. We adopted the
+[lplan approach](https://github.com/lucasmeijer/lucas-skills/blob/main/skills/lplan/SKILL.md).
+The number of proposals depends on how many decisions remain open. A fixed quota
+would encourage unnecessary discussion for simple changes.
 
-## D002. Выбор варианта и разрешение на правки
+## D002. Selecting an option and authorizing edits
 
-16 декабря 2026 · Принято · Реализация агента
+16 December 2026 · Accepted · Agent implementation
 
-Короткий ответ `2B` выбирает только вариант B во втором пункте. Остальные открытые
-пункты сохраняют номера. В оригинальном подходе можно было бы заодно принять
-предыдущие пункты. Здесь такая трактовка приписала бы пользователю решения,
-которые он мог не рассматривать.
+A short reply of `2B` selects only option B for the second item. Other open items keep
+their numbers. The original approach could also treat earlier items as accepted.
+Here that would attribute decisions to users who might never have considered them.
 
-Переход к изменениям требует штатного согласования короткой спеки. Так выбор
-варианта не снимает ограничение на запись, а согласованную работу можно продолжить
-в том же чате. Подробности, не влияющие на первый шаг, обсуждаем перед нужным компонентом.
+Edits require approval of a short spec through the standard approval process.
+Selecting an option leaves the write restriction in place. Once approved, work
+can continue in the same chat. Discuss details that do not affect the first
+step before working on the component that depends on them.
 
-## D003. Перенос старых спек
+## D003. Migrating older specs
 
-16 декабря 2026 · Принято · Реализация агента
+16 December 2026 · Accepted · Agent implementation
 
-В старых проектах уже есть шесть файлов. При чтении показываем отсутствие журналов.
-После согласования создаём только недостающие. Если подтверждённых сведений о причинах
-нет, оставляем заголовок. Реконструкция мотивов по текущему коду выдавала бы
-предположение за исторический факт.
+Older projects already have six files. Report missing decision logs when reading
+the spec. After approval, create only the missing logs. If there is no verified
+rationale, include only the heading. Reconstructing motives from current code
+would present speculation as historical fact.
 
-При продолжении проверяем комплект и неизменность требований. Добавление обоснования
-в журнал не меняет утверждённые границы. Изменение поведения требует отражения
-в требованиях и повторного согласования.
+When resuming, check that the document set is complete and the requirements
+are unchanged. Adding rationale to a log leaves the approved scope intact.
+A change in behavior requires updated requirements and fresh approval.
 
-См. [общее решение D001](../decisions.md#d001-у-каждого-решения-есть-своё-место).
+See [project decision D001](../decisions.md#d001-where-to-record-decisions).
 
-## D004. Папка спеки при запуске из подкаталога
+## D004. Spec directory when starting in a subdirectory
 
-16 декабря 2026 · Принято · Реализация агента
+16 December 2026 · Accepted · Agent implementation
 
-В режиме `workspace-write` запись может быть доступна только в текущем подкаталоге.
-Для чтения проекта сохраняем корень Git. Если общей папки `specs/` ещё нет и создать
-её в корне нельзя, предлагаем `specs/` в доступном для записи текущем каталоге.
-Показываем путь до согласования. При следующем запуске из того же каталога
-используем уже созданную папку, даже если права расширились.
+In `workspace-write` mode, write access may be limited to the current subdirectory.
+Keep the Git root for reading the project. If there is no shared `specs/` directory
+and the agent cannot create one at the root, propose `specs/` in the current
+writable directory. Show the path before approval. When starting again from the
+same directory, reuse the existing directory even if permissions have expanded.
 
-Общая папка в корне имеет приоритет. Если запись в неё запрещена, сообщаем об этом
-до диалога. Создание параллельной копии могло бы скрыть ручные изменения и историю
-решений. Согласование не расширяет права среды.
+A shared directory at the root takes precedence. If it is read-only, tell the user
+before starting the dialog. Creating a parallel copy could hide manual edits and
+decision history. Approval does not expand environment permissions.
 
-## D005. Пересмотр требований и защита ручных изменений
+## D005. Revising requirements and protecting manual edits
 
-16 декабря 2026 · Принято · Реализация агента
+16 December 2026 · Accepted · Agent implementation
 
-Раньше согласование запоминало старую версию `requirements.md`, а агент менял текст
-следующим действием. Продолжение считало собственное обновление внешней правкой.
-Теперь агент показывает разницу и передаёт полную редакцию вместе с версией исходника.
-Единственное подтверждение покрывает сохранение и продолжение этой редакции.
+Previously, approval recorded the old version of `requirements.md`, and the agent
+edited the text in the next action. When work resumed, the system treated its
+own update as an external edit. The agent now shows the diff and submits the
+full revision along with the source version. One approval covers saving that
+revision and continuing work on it.
 
-Чтобы сохранить файл, который другой автор успел добавить между проверкой и записью,
-исполнитель создаёт новые документы через отдельную операцию `fs/writeFileChecked`.
-Старый исполнитель отклонит неизвестную операцию. Добавление необязательного флага
-в прежний запрос допускало бы его игнорирование и перезапись чужого файла.
+To protect files another author adds between the check and the write, the
+executor creates new documents with a separate `fs/writeFileChecked` operation.
+An older executor will reject an unknown operation. If we added an optional flag
+to the existing request, an older executor could ignore it and overwrite
+another author's file.
 
-## D006. Независимое ревью
+## D006. Independent review
 
-16 декабря 2026 · Источник предложил пользователь, адаптацию выбрал агент
+16 December 2026 · Source suggested by the user, adaptation chosen by the agent
 
-Из [independent-review от Paweł Huryn](https://github.com/phuryn/product-engineering/blob/main/ai-shipping/skills/independent-review/SKILL.md)
-берём свежий контекст, проверку границ изменения, разбор последствий и повторную
-проверку исправлений. Штатный `/review` уже запускает отдельную сессию без истории
-реализации. Он может использовать ту же модель и настройки проекта. Это не полная
-изоляция внешнего процесса. Один набор критериев нужен и скиллу, и этой сессии.
+From [Paweł Huryn's independent-review](https://github.com/phuryn/product-engineering/blob/main/ai-shipping/skills/independent-review/SKILL.md)
+we adopted a fresh context, a check of the change's scope, an analysis of the
+consequences and a follow-up check of fixes. The built-in `/review` already starts
+a separate session without the implementation history. It can use the same model
+and project settings, so it lacks the full isolation of an external process.
+The skill and the session need the same review criteria.
 
-Проверка ограничена выбранной целью. Замечания по старому коду не должны менять
-вердикт о патче. Критичные старые проблемы можно упомянуть отдельно. По просьбе
-о ревью нельзя автоматически исправлять код, записывать отчёт или публиковать
-изменения, поэтому внешний запускатель и цикл релиза из оригинала не переносим.
+Review only the selected target. Findings about pre-existing code should have
+no effect on the verdict for the patch. Critical pre-existing issues can be
+mentioned separately. A review request does not authorize automatic fixes,
+writing a report to disk or publishing changes. We therefore left out the
+original external launcher and release cycle.
 
-## D007. Стартовый вопрос при ранней попытке правки
+## D007. Initial question on an early edit attempt
 
-16 декабря 2026 · Заменено [D010](#d010-одно-согласование-на-задачу)
+16 December 2026 · Superseded by [D010](#d010-one-approval-per-task)
 
-Одной подсказки об отказе недостаточно, если модель снова вызывает инструмент
-записи. В точке проверки разрешения используем общий диалог `begin_spec` и память
-задачи. Параллельные вызовы не должны открывать несколько окон. Ответ выбирает
-источник требований. Повторять исходный вызов после ответа нельзя, поскольку
-согласование и сохранение документов ещё впереди.
+A rejection message alone is insufficient if the model calls a write tool again.
+At the permission check, use the shared `begin_spec` dialog and task memory.
+Concurrent calls must open at most one dialog. The answer selects the source of
+the requirements. Do not retry the original call after the answer because
+approval and document saving are still pending.
 
-## D008. Спека для ревью
+## D008. Review specification
 
-16 декабря 2026 · Выбор пользователя
+16 December 2026 · User decision
 
-Пользователь хочет сам изучить текущее поведение и затем решить, что переделать.
-Поэтому убираем предложенный выбор спеки перед ревью. Берём активную задачу
-того же проекта. Если её нет, сохраняем описание по коду сразу, чтобы к нему
-можно было вернуться после завершения чата. В отчёте остаются дефекты и замечания.
+The user wants to examine current behavior personally before deciding what
+to change. We dropped the proposed spec selection step before review. Use the
+active task for the same project. If there is none, immediately save a description
+based on the code so the user can return to it after the chat ends. Keep defects
+and comments in the review report.
 
-К [D006](#d006-независимое-ревью) добавляется одно исключение. После завершения
-проверки харнесс может создать только новый черновик требований. Отдельный
-ревьюер не редактирует проект. План реализации и решения появятся при согласовании
-будущих изменений. Сохранение черновика не означает согласия с текущим поведением.
+This adds one exception to [D006](#d006-independent-review). After review, the
+harness may create only a new requirements draft. The separate reviewer leaves
+the project untouched. The implementation plan and decisions will follow when
+the user approves future changes. Saving the draft does not imply acceptance
+of current behavior.
 
-## D009. Продолжение в новом чате
+## D009. Continuing in a new chat
 
-16 декабря 2026 · Принято · Реализация агента
+16 December 2026 · Accepted · Agent implementation
 
-Пользователь хочет продолжать работу по документам без повторного интервью.
-Обычный просмотр папки не меняет задачу, поскольку агент может сравнивать несколько
-спек или отвечать на вопрос. Для продолжения агент явно указывает папку в
-`spec_context` с `resume=true`. Выбор запоминается только при наличии непустого
-`requirements.md` и свободном чате. Новых пользовательских команд нет.
+The user wants to resume work from the documents without repeating the interview.
+Browsing a directory leaves the task unchanged because the agent may be comparing
+multiple specs or answering a question. To resume, the agent explicitly specifies
+the directory in `spec_context` with `resume=true`. The selection persists only
+if `requirements.md` is nonempty and the chat has no active task. This adds
+no new user commands.
 
-Сохраняем ссылку на папку и перечитываем документы при следующем запросе,
-чтобы видеть ручные правки. Согласование принадлежит конкретному чату.
-Восстановленная задача требует подтверждения через `submit_spec` перед правками.
-В длинных документах показываем начало с границами задачи и конец с актуальным
-прогрессом. При показе только начала агент терял недавние блокеры и следующий шаг.
+Store a reference to the directory and reread the documents on the next request
+to pick up manual edits. Approval is specific to a chat. A restored task requires
+confirmation through `submit_spec` before edits. For long documents, show the
+beginning with the scope and the end with current progress. Showing only the
+beginning caused the agent to miss recent blockers and the next step.
 
-Во время проверки CLI на восьми документах ограничение длины ответа обрезало
-середину JSON. Хвост журнала решений оказался внутри `tech-stack.md` в контексте
-модели. Файлы на диске не изменились. Поэтому проверяем размер всего ответа
-после сериализации и при необходимости сокращаем каждый фрагмент отдельно.
-Пути сокращённых документов остаются доступны для чтения через `inspect_project`.
+During a CLI test with eight documents, the response length limit cut out
+the middle of the JSON. The end of the decision log appeared inside
+`tech-stack.md` in the model's context. The files on disk were unchanged.
+We therefore check the size of the entire serialized response and shorten
+each excerpt individually if necessary. Paths to shortened documents remain
+available for reading through `inspect_project`.
 
-## D010. Одно согласование на задачу
+## D010. One approval per task
 
-21 декабря 2026 · Выбор пользователя
+21 December 2026 · User decision
 
-Агент иногда закрывал задачу после одного шага. Следующий шаг в той же папке
-снова требовал согласования. Кроме того, попытка выполнить заблокированную
-команду могла открыть вопрос об источнике спеки даже при чтении проекта.
+The agent sometimes closed a task after a single step. The next step in the same
+directory required another approval. Attempting to run a blocked command could
+also trigger a question about the spec source even when reading the project.
 
-Убираем выбор источника. Агент сам ищет спеку и при необходимости готовит
-черновик. Меню появляется для новой задачи с правками и при пересмотре требований.
-Сохраняем задачу между сообщениями. Повторная отправка той же спеки направляет
-агента к проверке через `continue_spec`. Это позволяет проверить файлы на диске,
-не выдавая разрешение по одному совпадению пути. Для нового чата действует D009.
+Remove the source selection step. The agent finds the spec and prepares a draft
+if needed. The menu appears for a new task involving edits and for revisions to
+the requirements. Keep the task across messages. Resubmitting the same spec
+directs the agent to verify it through `continue_spec`. This checks the files
+on disk and prevents a matching path alone from granting permission. D009 applies
+in a new chat.
 
-## D011. Содержание окна согласования
+## D011. Approval dialog content
 
-21 декабря 2026 · Запрос пользователя, оформление выбрано агентом
+21 December 2026 · User request, layout chosen by the agent
 
-По счётчику вопросов и сплошному цветному абзацу трудно понять, на какую работу
-агент запрашивает согласие. Выносим действие в первую строку, детали в короткий
-список, а служебные пути ниже. Заголовок различает новую работу и пересмотр.
-Оставляем текст читаемым для клиентов без оформления. В терминале применяем
-стили к строкам до переноса, чтобы при изменении ширины сохранялось выделение.
-Используем существующий блокирующий вопрос `submit_spec`, поэтому клавиши,
-подтверждение и права на запись работают по прежним правилам.
+A question counter and a single colored paragraph made it hard to tell what
+work the agent was asking the user to approve. Put the action on the first line,
+the details in a short list and the paths below it. The title distinguishes
+new work from a revision. Keep the text readable in clients without formatting.
+In the terminal, style lines before wrapping so emphasis survives width changes.
+Reuse the existing blocking `submit_spec` question to preserve keyboard controls,
+confirmation behavior and write permissions.

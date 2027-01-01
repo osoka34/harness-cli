@@ -2,7 +2,7 @@ use super::Profile;
 
 pub(crate) fn appendix_a() -> &'static str {
     let spec = include_str!("../../../specs/2027-01-01-codex-harness/codex-harness.md");
-    let (_, section) = spec.split_once("## Приложение A.").unwrap();
+    let (_, section) = spec.split_once("## Appendix A.").unwrap();
     let (_, yaml) = section.split_once("```yaml").unwrap();
     yaml.split_once("```").unwrap().0.trim_start()
 }

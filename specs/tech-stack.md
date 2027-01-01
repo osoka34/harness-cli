@@ -1,36 +1,37 @@
-# Стек и устройство harness-cli
+# harness-cli tech stack and architecture
 
-[Миссия](mission.md) · [Дорожная карта](roadmap.md)
+[Mission](mission.md) · [Roadmap](roadmap.md)
 
-## Стек и ограничения
+## Stack and constraints
 
-- Основная реализация находится в Rust workspace `codex-rs/`. Терминальный интерфейс
-  использует Ratatui. Запросы к app-server типизированы, схемы генерируются из Rust.
-- Переиспользуем существующие Plan и Default, механизм вопросов и окно согласования.
-  Поддерживаем обычную ручную работу в Plan и клиентов без новых полей протокола.
-- Документы хранятся в Git в виде Markdown. Агент читает их из текущей рабочей копии.
-  Данные задачи из документов не дают разрешения на изменение файлов.
-- Для тестов используются Cargo и существующие проверки снимков интерфейса.
-  Внешние операции с Git и PR проверяем на тестовых данных.
+- The main implementation lives in the Rust workspace `codex-rs/`. The terminal UI
+  uses Ratatui. Requests to app-server are typed, with schemas generated from Rust.
+- Reuse the existing Plan and Default modes, question mechanism and approval dialog.
+  Support normal manual use of Plan and clients without the new protocol fields.
+- Store documents in Git as Markdown. The agent reads them from the current working
+  copy. Task data in the documents does not grant permission to edit files.
+- Tests use Cargo and the existing UI snapshot checks. Verify external Git and PR
+  operations with test data.
 
-## Как работает текущая версия
+## How the current version works
 
-| Область | Текущее поведение |
+| Area | Current behavior |
 | --- | --- |
-| Ввод | [Терминальный интерфейс](../codex-rs/tui/src/chatwidget/input_submission.rs) готовит пользовательский запрос. [Клиент app-server](../codex-rs/tui/src/app_server_session.rs) отправляет запросы на запуск работы и ревью разными методами. |
-| Ревью | [Задача ревью](../codex-rs/core/src/tasks/review.rs) передаёт активную спеку отдельному ревьюеру. Если её нет, в обычном режиме интерактивного CLI [обработчик](../codex-rs/core/src/tools/handlers/spec_review.rs) принимает описание из отчёта, создаёт новый `requirements.md` и возвращает путь. Черновик хранится на диске и остаётся несогласованным. |
-| Режимы | [Сборка контекста](../codex-rs/core/src/context/world_state/collaboration_mode.rs) добавляет [инструкцию работы по спеке](../codex-rs/collaboration-mode-templates/templates/spec.md) после настроек модели для первого сообщения и Default в CLI. В ручном [Plan](../codex-rs/collaboration-mode-templates/templates/plan.md) доступны чтение и обсуждение. Exec и подагенты работают без диалога. |
-| Предложения | [Встроенный шаблон lplan](../codex-rs/collaboration-mode-templates/templates/lplan.md) подключается вместе с инструкцией в интерактивном CLI. Модель сопоставляет предложения с принятыми решениями и разбирает ответы обычным текстом. |
-| Журналы | Восемь путей формируются в `spec_memory.rs`. Общие решения находятся в `specs/decisions.md`, локальные в папке функции. Из длинного журнала читаются последние записи в пределах 6000 байт. При нехватке места `spec_context` сокращает фрагменты с учётом UTF-8 и итогового размера JSON. |
-| Продолжение | [Память задачи](../codex-rs/core/src/tools/handlers/spec_memory.rs) хранит выбранную через `spec_context` папку. Статус `restored` даёт доступ к текущим документам без повторного интервью. Реализация требует согласования в этом чате. |
-| Подтверждение | [Обработчик спеки](../codex-rs/core/src/tools/handlers/spec_workflow.rs) запрашивает выбор через штатное окно вопросов. Согласование хранится в текущем чате. Каждый ход начинает с чтения и получает разрешение на правки после проверки спеки. |
-| Память задачи | [Состояние чата](../codex-rs/core/src/tools/handlers/spec_memory.rs) хранит идентификатор, этап и данные задачи в `thread_extension_data`. На время работы текущий ход получает ссылку на разрешение. При завершении или прерывании задачи она теряет силу. В Git сохраняются только документы. |
-| Инструменты | [Регистрация](../codex-rs/core/src/tools/spec_plan.rs) определяет доступный набор инструментов. [Реестр](../codex-rs/core/src/tools/registry.rs) до подтверждения пропускает только обработчики с явным разрешением. Чтение и сохранение спеки используют файловую систему выбранного окружения с его ограничениями. |
-| Ревью в чате | [inspect_repository](../codex-rs/core/src/tools/handlers/spec_repository.rs) запускает заданные операции Git и поиск в выбранном окружении с правами только на чтение. |
-| Запись документов | [Исполнитель](../codex-rs/exec-server/README.md) поддерживает `fs/writeFileChecked`. Новые файлы создаются эксклюзивно, прежнее содержимое требований проверяется на открытом файле. Для сохранения через удалённый исполнитель нужна версия с этим методом. |
-| Git и PR | [Расширение атрибуции](../codex-rs/ext/git-attribution/src/lib.rs) больше не запрашивает настройку аккаунта. [Обработчик истории](../codex-rs/ext/git-attribution/src/world_state.rs) отменяет прежние инструкции о подписи. |
-| Подсказки | [Выбор подсказок](../codex-rs/tui/src/tooltips.rs) использует объявления сервера и локальные советы. [Загрузка каталога моделей](../codex-rs/tui/src/app_server_session.rs) исключает рекламу из `availability_nux` и сохраняет сведения о замене моделей. |
+| Input | The [terminal UI](../codex-rs/tui/src/chatwidget/input_submission.rs) prepares the user's request. The [app-server client](../codex-rs/tui/src/app_server_session.rs) uses separate methods to start work and review. |
+| Review | The [review task](../codex-rs/core/src/tasks/review.rs) passes the active spec to a separate reviewer. If there is no active spec, in normal interactive CLI mode the [handler](../codex-rs/core/src/tools/handlers/spec_review.rs) takes the description from the report, creates a new `requirements.md` and returns the path. The draft stays on disk without approval. |
+| Modes | [Context assembly](../codex-rs/core/src/context/world_state/collaboration_mode.rs) adds the [spec workflow instructions](../codex-rs/collaboration-mode-templates/templates/spec.md) after the model settings for the first message and Default mode in the CLI. Manual [Plan](../codex-rs/collaboration-mode-templates/templates/plan.md) supports reading and discussion. Exec and subagents work without a dialog. |
+| Proposals | The interactive CLI loads the [built-in lplan template](../codex-rs/collaboration-mode-templates/templates/lplan.md) alongside the instructions. The model compares proposals with accepted decisions and interprets plain-text replies. |
+| Logs | `spec_memory.rs` builds eight paths. Shared decisions live in `specs/decisions.md` and local decisions in the feature directory. For long logs, the reader takes the latest entries up to 6000 bytes. When space is tight, `spec_context` shortens excerpts while respecting UTF-8 boundaries and the final JSON size. |
+| Resuming work | [Task memory](../codex-rs/core/src/tools/handlers/spec_memory.rs) stores the directory selected through `spec_context`. The `restored` status gives access to current documents without another interview. Implementation requires approval in the current chat. |
+| Approval | The [spec handler](../codex-rs/core/src/tools/handlers/spec_workflow.rs) asks for a choice through the standard question dialog. Approval stays in the current chat. Each turn starts with read access and gains edit permission after spec verification. |
+| Task memory | [Chat state](../codex-rs/core/src/tools/handlers/spec_memory.rs) stores the task ID, phase and data in `thread_extension_data`. The current turn holds a reference to the permission while it runs. The permission expires when the task ends or is interrupted. Only documents persist in Git. |
+| Tools | [Registration](../codex-rs/core/src/tools/spec_plan.rs) determines the available tools. Before confirmation, the [registry](../codex-rs/core/src/tools/registry.rs) allows only explicitly authorized handlers. Reading and saving the spec use the selected environment's file system and respect its restrictions. |
+| In-chat review | [inspect_repository](../codex-rs/core/src/tools/handlers/spec_repository.rs) runs predefined Git operations and searches in the selected environment with read-only access. |
+| Writing documents | The [executor](../codex-rs/exec-server/README.md) supports `fs/writeFileChecked`. It creates new files exclusively and checks the previous requirements content against the open file. Saving through a remote executor requires a version that supports this method. |
+| Git and PRs | The [attribution extension](../codex-rs/ext/git-attribution/src/lib.rs) no longer requests the account setting. The [history handler](../codex-rs/ext/git-attribution/src/world_state.rs) cancels earlier attribution instructions. |
+| Tips | [Tip selection](../codex-rs/tui/src/tooltips.rs) uses server announcements and local tips. [Model catalog loading](../codex-rs/tui/src/app_server_session.rs) excludes promotions from `availability_nux` and retains model replacement information. |
 
-Для просмотра инструкций в `codex-rs/` запустить `cargo run --bin codex -- debug prompt-input`.
-Для ручной проверки вести диалог в отдельном тестовом проекте. По умолчанию инструкции
-включены. Явная настройка `include_collaboration_mode_instructions = false` отключает интервью и проверку согласования.
+To inspect the instructions, run `cargo run --bin codex -- debug prompt-input`
+from `codex-rs/`. For manual verification, run the dialog in a separate test
+project. Instructions are enabled by default. Explicitly setting
+`include_collaboration_mode_instructions = false` disables the interview and approval check.

@@ -2657,8 +2657,8 @@ mod tests {
                 format!("{base}{}", marks[rng.random_range(0..marks.len())])
             }
             86..=92 => {
-                // Some non-latin single codepoints (Greek, Cyrillic, Hebrew)
-                let choices = ["Ω", "β", "Ж", "ю", "ש", "م", "ह"];
+                // Single non-Latin code points from several scripts
+                let choices = ["Ω", "β", "Ա", "բ", "ש", "م", "ह"];
                 choices[rng.random_range(0..choices.len())].to_string()
             }
             _ => {

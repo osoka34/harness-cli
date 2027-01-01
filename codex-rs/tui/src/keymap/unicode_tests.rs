@@ -52,19 +52,20 @@ fn built_in_aliases_preserve_primary_hints_and_startup_validity() {
 
 #[test]
 fn shifted_unicode_config_matches_terminal_events_and_capture() {
+    // The Russian layout maps physical A to Cyrillic ef (U+0444 or U+0424).
     for (spec, other_modifiers) in [
-        ("shift-ф", KeyModifiers::NONE),
+        ("shift-\u{0444}", KeyModifiers::NONE),
         (
-            "ctrl-alt-shift-ф",
+            "ctrl-alt-shift-\u{0444}",
             KeyModifiers::CONTROL | KeyModifiers::ALT,
         ),
     ] {
         let config = toml::from_str(&format!("[list]\nmove_down = '{spec}'")).unwrap();
         let runtime = RuntimeKeymap::from_config(&config).unwrap();
         for (ch, shift) in [
-            ('ф', KeyModifiers::SHIFT),
-            ('Ф', KeyModifiers::SHIFT),
-            ('Ф', KeyModifiers::NONE),
+            ('\u{0444}', KeyModifiers::SHIFT),
+            ('\u{0424}', KeyModifiers::SHIFT),
+            ('\u{0424}', KeyModifiers::NONE),
         ] {
             let event = KeyEvent {
                 base_layout: Some(('a', other_modifiers | KeyModifiers::SHIFT)),
@@ -88,14 +89,15 @@ fn shifted_unicode_config_matches_terminal_events_and_capture() {
         assert_eq!(
             runtime
                 .list
-                .action_for(KeyEvent::new(KeyCode::Char('ф'), other_modifiers)),
+                .action_for(KeyEvent::new(KeyCode::Char('\u{0444}'), other_modifiers)),
             None,
         );
         if !other_modifiers.is_empty() {
             assert_eq!(
-                runtime
-                    .list
-                    .action_for(KeyEvent::new(KeyCode::Char('Ф'), KeyModifiers::CONTROL,)),
+                runtime.list.action_for(KeyEvent::new(
+                    KeyCode::Char('\u{0424}'),
+                    KeyModifiers::CONTROL,
+                )),
                 None,
             );
         }
@@ -104,10 +106,11 @@ fn shifted_unicode_config_matches_terminal_events_and_capture() {
 
 #[test]
 fn unicode_matching_aliases_deduplicate_and_conflict_consistently() {
-    let config = toml::from_str("[list]\nmove_down = ['Ф', 'shift-ф']").unwrap();
+    let config = toml::from_str("[list]\nmove_down = ['\u{0424}', 'shift-\u{0444}']").unwrap();
     let runtime = RuntimeKeymap::from_config(&config).unwrap();
     assert_eq!(runtime.list.move_down.len(), 1);
-    let config = toml::from_str("[list]\nmove_down = 'Ф'\nmove_up = 'shift-ф'").unwrap();
+    let config =
+        toml::from_str("[list]\nmove_down = '\u{0424}'\nmove_up = 'shift-\u{0444}'").unwrap();
     let error = RuntimeKeymap::from_config(&config).expect_err("matching aliases conflict");
     assert!(error.contains("Ambiguous `tui.keymap.list`"), "{error}");
 }
@@ -156,7 +159,7 @@ fn built_in_sidebar_shift_tab_completes_for_both_terminal_encodings() {
 fn unicode_aliases_conflict_across_vim_search_contexts() {
     for (context, action) in [("vim_normal", "move_left"), ("vim_operator", "motion_left")] {
         let config = toml::from_str(&format!(
-            "[{context}]\n{action} = 'Ф'\n[vim_search]\nforward = 'shift-ф'"
+            "[{context}]\n{action} = '\u{0424}'\n[vim_search]\nforward = 'shift-\u{0444}'"
         ))
         .unwrap();
         let error = RuntimeKeymap::from_config(&config)
@@ -174,7 +177,10 @@ fn unicode_aliases_conflict_across_vim_search_contexts() {
 
 #[test]
 fn unicode_aliases_conflict_in_chord_prefixes_and_completions() {
-    for (left, right) in [("Ф x", "shift-ф x"), ("g Ф", "g shift-ф")] {
+    for (left, right) in [
+        ("\u{0424} x", "shift-\u{0444} x"),
+        ("g \u{0424}", "g shift-\u{0444}"),
+    ] {
         let config = toml::from_str(&format!(
             "[vim_normal]\nmove_left = '{left}'\nmove_right = '{right}'"
         ))
@@ -202,7 +208,7 @@ fn unicode_case_folding_preserves_scalar_and_consent_boundaries() {
         assert!(!binding.is_press(KeyEvent::new(KeyCode::Char(unicode), KeyModifiers::NONE)));
         assert!(!binding.is_press(KeyEvent::new(KeyCode::Char(unicode), KeyModifiers::SHIFT)));
     }
-    for spec in ["Ф", "shift-ф", "K", "shift-K"] {
+    for spec in ["\u{0424}", "shift-\u{0444}", "K", "shift-K"] {
         let config = toml::from_str(&format!("[approval]\napprove = '{spec}'")).unwrap();
         let error = RuntimeKeymap::from_config(&config).expect_err("Unicode cannot grant consent");
         assert!(error.contains("non-ASCII"), "{spec}: {error}");

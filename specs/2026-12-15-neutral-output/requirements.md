@@ -1,26 +1,17 @@
-# Требования к ответам, коммитам и PR
+# Requirements for replies, commits and pull requests
 
-[Дорожная карта](../roadmap.md) · [План](plan.md) · [Приёмка](validation.md) · [Решения](decisions.md)
+[Roadmap](../roadmap.md) · [Plan](plan.md) · [Validation](validation.md) · [Decisions](decisions.md)
 
-## Контекст
+## Context
 
-Сейчас политика аккаунта может включить инструкции о подписи коммита и добавлении
-ссылки в PR. Подсказки терминала также могут продвигать приложение. Пользователь
-хочет получать результат без навязанных упоминаний инструмента.
+Account policy could previously add instructions for a commit trailer and a PR link. Terminal tips could also promote the app. The user wants results without unsolicited tool attribution.
 
-## Границы и решения
+## Scope and decisions
 
-- Убрать автоматическую атрибуцию во всех местах подключения расширения, включая
-  отладочный промпт, продолжение старого чата, создание и изменение PR через плагины.
-- Не дописывать соавтора в сообщение коммита. Сохранять пользовательский текст,
-  подписи других авторов, шаблоны и служебные маркеры. Не переписывать историю.
-- Все сообщения коммитов, которые агент предлагает, создаёт или редактирует
-  в интерактивном CLI, оформлять по [Conventional Commits 1.0.0](https://www.conventionalcommits.org/ru/v1.0.0/).
-  Выбирать тип по сути изменений, контекст в скобках указывать по необходимости.
-  Несовместимые изменения отмечать `!` перед двоеточием или сноской `BREAKING CHANGE:`.
-  Список типов и границы применения описаны в [D002](decisions.md#d002-формат-сообщений-коммитов).
-- Давать нейтральные ответы и полезные подсказки без рекламы. Оставлять точные
-  названия, команды и адреса, если они относятся к вопросу или получателю данных.
-- Не менять авторизацию, лицензии, название бинарника и совместимость API.
+- Remove automatic attribution from every extension entry point, including the debug prompt, resumed conversations and plugin operations that create or update pull requests.
+- Do not append a co-author to commit messages. Preserve user text, other authors' trailers, templates and service markers. Do not rewrite history.
+- Write every commit message the interactive CLI agent proposes, creates or edits in English under [project D003](../decisions.md#d003-commit-message-language) and follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/). Select the type by the purpose of the change and include a parenthesized scope when useful. Mark breaking changes with `!` before the colon or a `BREAKING CHANGE:` footer. See [D002](decisions.md#d002-commit-message-format) for allowed types and scope.
+- Give neutral replies in the user's language and useful terminal tips without advertising. Keep exact names, commands and addresses when relevant to the question or the recipient of data.
+- Preserve authentication, licensing, the binary name and API compatibility.
 
-Изменение независимо от интервью по спекам. Проверять обе настройки аккаунта.
+This change is independent of the specification interview. Test both account settings.

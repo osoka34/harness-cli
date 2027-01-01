@@ -8147,10 +8147,10 @@ mod tests {
             // Unicode examples
             ("@İstanbul", 3, Some("İstanbul".to_string()), "Turkish text"),
             (
-                "@testЙЦУ.rs",
+                "@testΑΒΓ.rs",
                 8,
-                Some("testЙЦУ.rs".to_string()),
-                "Mixed ASCII and Cyrillic",
+                Some("testΑΒΓ.rs".to_string()),
+                "Mixed ASCII and Greek",
             ),
             ("@诶", 2, Some("诶".to_string()), "Chinese character"),
             ("@👍", 2, Some("👍".to_string()), "Emoji token"),
@@ -8243,7 +8243,7 @@ mod tests {
                 "@ token after full-width space",
             ),
             (
-                "@ЙЦУ　@诶",
+                "@ΑΒΓ　@诶",
                 10,
                 Some("诶".to_string()),
                 "Full-width space between Unicode tokens",

@@ -50,8 +50,8 @@ use serde::Deserialize;
 use std::io;
 use std::sync::Arc;
 
-const APPROVE: &str = "Согласовать и начать";
-const CANCEL: &str = "Отменить";
+const APPROVE: &str = "Approve and start";
+const CANCEL: &str = "Cancel";
 const MAX_DOC_BYTES: usize = 128 * 1024;
 
 struct Cancelled;
@@ -280,7 +280,7 @@ impl ToolExecutor<ToolInvocation> for SpecTool {
                 &["task_id"],
             ),
             Self::Submit => (
-                "Request approval once for a new task or revised requirements. For an approved follow-up use continue_spec, never resubmit for steps or progress. Supply Markdown for missing files. To revise existing requirements include their current requirements_version and the complete replacement. Reuse other files unchanged. Wait for successful saving before editing.",
+                "Request approval once for a new task or revised requirements. For an approved follow-up use continue_spec, never resubmit for steps or progress. Supply English Markdown by default for missing files. To revise existing requirements include their current requirements_version and the complete replacement. Reuse other files unchanged. Wait for successful saving before editing.",
                 &[
                     ("feature", "Folder name only, YYYY-MM-DD-kebab-case"),
                     (
@@ -674,9 +674,9 @@ fn revision_preview(previous: &str, updated: &str) -> String {
     diff.retain(|c| !c.is_control() || c == '\n');
     if let Some((end, _)) = diff.char_indices().nth(1200) {
         diff.truncate(end);
-        diff.push_str("\n… Показан фрагмент изменений.");
+        diff.push_str("\n… Showing a partial diff.");
     }
-    format!("Изменить requirements.md\n{diff}")
+    format!("Update requirements.md\n{diff}")
 }
 
 async fn submit(
@@ -775,19 +775,19 @@ async fn submit(
     let create = !missing.is_empty() || !shared.is_empty();
     let mut actions = Vec::new();
     if !shared.is_empty() {
-        actions.push(format!("В specs/ создать {}", shared.join(", ")));
+        actions.push(format!("Create {} in specs/", shared.join(", ")));
     }
     if !missing.is_empty() {
-        actions.push(format!("В папке задачи создать {}", missing.join(", ")));
+        actions.push(format!("Create {} in the task folder", missing.join(", ")));
     }
     let header = if revision.is_some() {
-        "Изменение требований"
+        "Requirements change"
     } else {
-        "Согласование задачи"
+        "Task approval"
     };
     actions.extend(revision);
     if actions.is_empty() {
-        actions.push("Использовать существующие документы.".into());
+        actions.push("Use existing documents.".into());
     }
     let action = actions.join("\n");
     let path = folder
@@ -797,11 +797,11 @@ async fn submit(
     let reply = ask(
         call,
         header,
-        format!("{overview}\n\nСпека  {path}\n{action}"),
+        format!("{overview}\n\nSpec  {path}\n{action}"),
         &[
-            ("Уточнить", "Изменить черновик без записи."),
-            (APPROVE, "Сохранить спеку и начать работу по ней."),
-            (CANCEL, "Остановить работу без правок."),
+            ("Clarify", "Revise the draft without saving it."),
+            (APPROVE, "Save the spec and start work."),
+            (CANCEL, "Stop without making changes."),
         ],
     )
     .await?;

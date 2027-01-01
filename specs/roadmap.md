@@ -1,64 +1,71 @@
-# Дорожная карта harness-cli
+# harness-cli roadmap
 
-[Миссия](mission.md) · [Стек и устройство](tech-stack.md) · [Решения](decisions.md)
+[Mission](mission.md) · [Tech stack and architecture](tech-stack.md) · [Decisions](decisions.md)
 
-CLI сохраняет активную задачу между сообщениями одного чата. В новом чате контекст
-восстанавливается из документов. Перед изменениями требуется новое подтверждение.
+The CLI keeps the active task across messages in the same chat. A new chat
+restores context from the documents and requires fresh confirmation before edits.
 
-## Фаза 1. Работа по спецификации
+## Phase 1. Spec workflow
 
-- [x] Подключить инструкцию для первого сообщения и обычного режима интерактивного CLI.
-- [x] Блокировать инструменты изменения до согласования и проверки комплекта документов.
-- [x] Искать подходящую спеку и сразу готовить черновик, если её нет.
-- [x] Согласовывать задачу один раз и при изменении требований. Продолжать шаги без меню.
-- [x] Читать сохранённую спеку в новом чате и предлагать выбор при нескольких папках.
-- [x] Подключить предложения lplan только по открытым решениям и два журнала решений.
-- [x] Проверить на имитаторе модели ревью без записи и продолжение после пересмотра требований.
-- [x] Подключить критерии `independent-review` к системному скиллу и штатному `/review`.
-- [x] Передавать в `/review` активную спеку без меню, а при её отсутствии сохранять черновик по коду.
-- [ ] Проверить на живой модели независимое ревью и точность описания текущего поведения.
-- [ ] Проверить обсуждение с живой моделью от запроса до сохранения документов.
-- [x] Уточнять открытые решения перед зависимым компонентом и обновлять критерии проверки.
-- [x] Восстанавливать выбранную папку в новом чате без повторного интервью и без переноса согласования.
-- [ ] Проверить поведение при отмене, ревью и повторном запуске.
+- [x] Load instructions for the first message and normal interactive CLI mode.
+- [x] Block editing tools until approval and verification of the full document set.
+- [x] Find a suitable spec and immediately prepare a draft if none exists.
+- [x] Request approval once per task and again when requirements change. Continue subsequent steps without a menu.
+- [x] Read a saved spec in a new chat and offer a choice when several directories match.
+- [x] Add lplan proposals for open decisions only and two decision logs.
+- [x] Use a model simulator to test review without writes and continuation after revising requirements.
+- [x] Apply `independent-review` criteria to the system skill and built-in `/review`.
+- [x] Pass the active spec to `/review` without a menu. If there is none, save a draft based on the code.
+- [ ] Use a live model to check independent review and the accuracy of the current behavior description.
+- [ ] Test the discussion with a live model from the initial request through saving documents.
+- [x] Clarify open decisions before work on the dependent component and update the validation criteria.
+- [x] Restore the selected directory in a new chat without repeating the interview or carrying over approval.
+- [ ] Check behavior on cancellation, review and restart.
 
-[Требования](2026-12-15-spec-workflow/requirements.md) · [План](2026-12-15-spec-workflow/plan.md) · [Приёмка](2026-12-15-spec-workflow/validation.md) · [Решения](2026-12-15-spec-workflow/decisions.md)
+[Requirements](2026-12-15-spec-workflow/requirements.md) · [Plan](2026-12-15-spec-workflow/plan.md) · [Validation](2026-12-15-spec-workflow/validation.md) · [Decisions](2026-12-15-spec-workflow/decisions.md)
 
-Следующий шаг — проверить на живой модели, как агент различает уточнение и новую задачу,
-учитывает прежние решения, предлагает варианты и записывает обоснования по компонентам.
+Next, use a live model to check how the agent distinguishes a clarification from
+a new task, accounts for prior decisions, proposes options and records the
+rationale for each component.
 
-## Фаза 2. Нейтральные ответы и Git
+## Phase 2. Neutral responses and Git
 
-- [x] Убрать источник инструкций об автоподписях и загрузку политики аккаунта.
-- [x] Убрать локальные рекламные подсказки и продвижение приложения.
-- [x] Исключить рекламу из каталога моделей в CLI, сохранив уведомления о прекращении поддержки.
-- [x] Закрепить Conventional Commits в инструкциях агента и шаблоне `/init`.
-- [x] Проверить восстановление старого чата и переключение аккаунта на локальном тестовом сервере.
-- [ ] Проверить ответы, сообщения коммитов и тексты PR на тестовых данных.
+- [x] Remove the source of automatic attribution instructions and account policy loading.
+- [x] Remove local promotional tips and app promotions.
+- [x] Exclude ads from the CLI model catalog while retaining deprecation notices.
+- [x] Specify Conventional Commits in the agent instructions and `/init` template.
+- [x] Test old chat restoration and account switching with a local test server.
+- [ ] Check responses, commit messages and PR text with test data.
 
-[Требования](2026-12-15-neutral-output/requirements.md) · [План](2026-12-15-neutral-output/plan.md) · [Приёмка](2026-12-15-neutral-output/validation.md) · [Решения](2026-12-15-neutral-output/decisions.md)
+[Requirements](2026-12-15-neutral-output/requirements.md) · [Plan](2026-12-15-neutral-output/plan.md) · [Validation](2026-12-15-neutral-output/validation.md) · [Decisions](2026-12-15-neutral-output/decisions.md)
 
-Фазу можно реализовать независимо от первой.
+This phase can be implemented independently of the first.
 
-## Фаза 3. Автономная разработка по milestone
+## Phase 3. Autonomous milestone development
 
-- [x] Сохранить [авторское ТЗ v1.0](2027-01-01-codex-harness/codex-harness.md), связать восемь групп требований с этапами и критериями приёмки.
-- [x] Этап 0. Проверить обычный CLI, подготовить выборку и зафиксировать доступные показатели и пропуски в [отчёте](2027-01-01-codex-harness/baseline.md).
-- [x] Этап 1. Проверить [контроллер](../codex-rs/harness/src/lib.rs), бюджеты и сроки на тестовом исполнителе. [Результаты](2027-01-01-codex-harness/validation.md#регрессии-симуляции-v1).
-- [ ] Этап 2. Проверить сохранение снимков и восстановление на подставном исполнителе.
-- [ ] Этапы 3–4. Подтвердить изоляцию и отказ в недопустимых действиях до автономного запуска.
-- [ ] Этап 5. Провести одну задачу до локальной интеграции, затем граф A, B и C с прерываниями.
-- [ ] Этап 6. Сравнить два способа исполнения, подключить расчёт KPI по журналу, экспорт и панели.
-- [ ] Этап 7. Провести пилот до 20 задач и сравнить KPI с исходным CLI.
+- [x] Save the [author's v1.0 specification](2027-01-01-codex-harness/codex-harness.md) and map eight groups of requirements to stages and acceptance criteria.
+- [x] Stage 0. Check the standard CLI, prepare a sample and record available metrics and gaps in the [report](2027-01-01-codex-harness/baseline.md).
+- [x] Stage 1. Test the [controller](../codex-rs/harness/src/lib.rs), budgets and deadlines with a test executor. See [results](2027-01-01-codex-harness/validation.md#v1-simulation-regressions).
+- [ ] Stage 2. Test snapshot persistence and recovery with a mock executor.
+- [ ] Stages 3–4. Confirm isolation and rejection of disallowed actions before autonomous execution.
+- [ ] Stage 5. Take one task through local integration, then run the graph of A, B and C with interruptions.
+- [ ] Stage 6. Compare two execution methods, calculate KPIs from the log and connect exports and dashboards.
+- [ ] Stage 7. Run a pilot of up to 20 tasks and compare KPIs with the original CLI.
 
-[Границы работы](2027-01-01-codex-harness/requirements.md) · [План и карта форка](2027-01-01-codex-harness/plan.md) · [Приёмка](2027-01-01-codex-harness/validation.md) · [Решения](2027-01-01-codex-harness/decisions.md)
+[Scope](2027-01-01-codex-harness/requirements.md) · [Plan and fork map](2027-01-01-codex-harness/plan.md) · [Validation](2027-01-01-codex-harness/validation.md) · [Decisions](2027-01-01-codex-harness/decisions.md)
 
-Этап 0 завершён. Штатная сборка прошла, Docker API доступен через OrbStack.
-Контрольный прогон с агентами на исходной ревизии запланирован перед сравнением с пилотом.
-После этапа 1 остановились. Следующий шаг — проверка прерываний и восстановления на этапе 2.
+Stage 0 is complete. The standard build passed and the Docker API is available
+through OrbStack. A baseline run with agents on the original revision is planned
+before comparison with the pilot. Work paused after stage 1. The next step is
+to test interruptions and recovery in stage 2.
 
-## После каждой фазы
+## After each phase
 
-Сверить результат с критериями и показать пользователю спорные места. После проверки
-отметить завершённое и пересмотреть следующий шаг. Общие решения перенести в миссию
-или описание стека. Новую самостоятельную работу добавить отдельной фазой.
+Check the result against the criteria and show the user any points of contention.
+After verification, mark completed items and reassess the next step. Move shared
+decisions into the mission or tech stack description. Add independent new work
+as a separate phase.
+
+## Repository language
+
+Completed under [D004](decisions.md#d004-english-repository-content). Repository text defaults to English. Chat and approval summaries follow the user's language. [Verification results](2026-12-15-spec-workflow/validation.md#english-repository-defaults) cover prompts, UI, links and tests.

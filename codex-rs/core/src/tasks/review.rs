@@ -97,9 +97,7 @@ impl SessionTask for ReviewTask {
             Err(error) if spec_workflow::enabled(&ctx) && !cancellation_token.is_cancelled() => {
                 let report = ReviewOutputEvent {
                     overall_correctness: "review incomplete".into(),
-                    overall_explanation: format!(
-                        "Не удалось запустить ревью в режиме чтения. {error}"
-                    ),
+                    overall_explanation: format!("Could not start a read-only review. {error}"),
                     ..Default::default()
                 };
                 exit_review_mode(session, Some(report), ctx).await;
@@ -144,18 +142,21 @@ fn review_environments(
     let mut snapshot = ctx.initial_environments.refresh_readiness();
     anyhow::ensure!(
         !snapshot.environments.is_empty(),
-        "Нет выбранного окружения."
+        "No environment selected."
     );
     for state in &mut snapshot.environments {
         let TurnEnvironmentState::Ready(env) = state else {
-            anyhow::bail!("Окружение {} недоступно.", state.selection().environment_id);
+            anyhow::bail!(
+                "Environment {} is unavailable.",
+                state.selection().environment_id
+            );
         };
         let profile = env
             .permission_profile()
             .intersect_with_read_only()
             .ok_or_else(|| {
                 anyhow::anyhow!(
-                    "Окружение {} использует внешнюю песочницу.",
+                    "Environment {} uses an external sandbox.",
                     env.selection.environment_id
                 )
             })?;
@@ -164,7 +165,9 @@ fn review_environments(
     let profile = ctx
         .permission_profile()
         .intersect_with_read_only()
-        .ok_or_else(|| anyhow::anyhow!("Внешняя песочница не гарантирует режим чтения."))?;
+        .ok_or_else(|| {
+            anyhow::anyhow!("The external sandbox cannot guarantee read-only access.")
+        })?;
     permissions.set_permission_profile(profile)?;
     Ok(snapshot)
 }

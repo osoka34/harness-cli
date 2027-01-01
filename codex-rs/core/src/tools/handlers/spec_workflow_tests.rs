@@ -105,13 +105,13 @@ impl Fixture {
         assert!(request.auto_resolution_ms.is_none());
         assert_eq!(request.questions[0].id, name);
         let prompt = &request.questions[0];
-        assert!(prompt.question.contains("\n\nСпека  "));
+        assert!(prompt.question.contains("\n\nSpec  "));
         assert_eq!(
             prompt.header,
-            if prompt.question.contains("Изменить requirements.md\n") {
-                "Изменение требований"
+            if prompt.question.contains("Update requirements.md\n") {
+                "Requirements change"
             } else {
-                "Согласование задачи"
+                "Task approval"
             }
         );
         assert!(
@@ -144,7 +144,7 @@ impl Fixture {
 }
 
 fn draft() -> Value {
-    json!({"feature":"2026-12-15-readme", "summary":"Обновить README и проверить ссылки",
+    json!({"feature":"2026-12-15-readme", "summary":"Update the README and check links",
         "mission":"# Mission", "tech_stack":"# Stack", "roadmap":"# Roadmap",
         "requirements":"# Requirements", "plan":"# Plan", "validation":"# Checks"})
 }
@@ -314,7 +314,7 @@ async fn repeated_submission_keeps_the_same_task_and_uses_checked_continuation()
     let args = f.approve().await;
     for repeated in [
         draft(),
-        json!({"feature":args["feature"],"summary":"Проверить ссылки"}),
+        json!({"feature":args["feature"],"summary":"Check links"}),
     ] {
         f.next_turn();
         let result =
@@ -338,7 +338,7 @@ async fn cancel_empty_answer_and_qualified_approval_never_write() {
         &[CANCEL][..],
         &[],
         &[APPROVE, "user_note: change the plan"],
-        &["Уточнить"],
+        &["Clarify"],
     ] {
         let f = Fixture::new().await;
         f.dialog(SpecTool::Submit, draft(), answer, || {})
@@ -478,7 +478,7 @@ async fn draft_survives_followups_without_repeating_the_dialog() {
     f.dialog(
         SpecTool::Submit,
         draft(),
-        &["Уточнить", "user_note: example"],
+        &["Clarify", "user_note: example"],
         || {},
     )
     .await
@@ -494,7 +494,7 @@ async fn draft_survives_followups_without_repeating_the_dialog() {
     );
     assert_eq!(
         revision["active_task"]["feedback"],
-        "Уточнить\nuser_note: example"
+        "Clarify\nuser_note: example"
     );
     assert!(!f.dir.path().join("specs").exists());
     assert!(require_approval(&f.turn).is_err());
@@ -507,9 +507,9 @@ async fn draft_pages_recover_unsaved_text_and_feedback_within_the_serialized_bud
     let mut f = Fixture::new().await;
     let mut proposal = draft();
     let requirements = "案🧪\n\"\\".repeat(1500);
-    let note = "Обсудить\t🧪".repeat(900);
+    let note = "Discuss\t🧪".repeat(900);
     proposal["requirements"] = json!(requirements);
-    f.dialog(SpecTool::Submit, proposal, &["Уточнить", &note], || {})
+    f.dialog(SpecTool::Submit, proposal, &["Clarify", &note], || {})
         .await
         .unwrap_err();
     f.next_turn();
@@ -530,7 +530,7 @@ async fn draft_pages_recover_unsaved_text_and_feedback_within_the_serialized_bud
     assert_eq!(fallback["active_task"]["task_id"], task["task_id"]);
     for (field, expected) in [
         ("requirements", requirements),
-        ("feedback", format!("Уточнить\n{note}")),
+        ("feedback", format!("Clarify\n{note}")),
     ] {
         let mut recovered = String::new();
         let mut offset = 0;
@@ -615,7 +615,7 @@ async fn new_work_cannot_reuse_previous_approval() {
     }
     let mut other = draft();
     other["feature"] = json!("2026-12-16-other");
-    f.dialog(SpecTool::Submit, other, &["Уточнить"], || {})
+    f.dialog(SpecTool::Submit, other, &["Clarify"], || {})
         .await
         .unwrap_err();
     f.next_turn();
@@ -808,7 +808,7 @@ async fn restore_requires_an_explicit_saved_spec_and_does_not_replace_a_draft() 
     assert!(f.lookup().await["active_task"].is_null());
     let mut other = draft();
     other["feature"] = json!("2026-12-16-other");
-    f.dialog(SpecTool::Submit, other, &["Уточнить"], || {})
+    f.dialog(SpecTool::Submit, other, &["Clarify"], || {})
         .await
         .unwrap_err();
     let task = f.lookup().await["active_task"].clone();
@@ -952,9 +952,14 @@ async fn legacy_spec_adds_only_missing_logs_after_approval() {
     f.dialog(SpecTool::Submit, saved, &[APPROVE], || {})
         .await
         .unwrap();
-    for path in [specs.join("decisions.md"), folder.join("decisions.md")] {
-        assert_eq!(fs::read_to_string(path).unwrap().lines().count(), 1);
-    }
+    assert_eq!(
+        fs::read_to_string(specs.join("decisions.md")).unwrap(),
+        "# Project decisions\n"
+    );
+    assert_eq!(
+        fs::read_to_string(folder.join("decisions.md")).unwrap(),
+        "# Task decisions\n"
+    );
     assert_eq!(
         fs::read_to_string(folder.join("requirements.md")).unwrap(),
         "2026-12-15-readme/requirements.md"
@@ -1029,7 +1034,7 @@ async fn inspecting_another_environment_keeps_the_draft_private_and_intact() {
     f.dialog(
         SpecTool::Submit,
         proposal,
-        &["Уточнить", "private feedback"],
+        &["Clarify", "private feedback"],
         || {},
     )
     .await
@@ -1322,6 +1327,7 @@ async fn review_saves_only_a_draft_and_reuses_it_without_granting_edit_access() 
     let mut f = Fixture::new().await;
     let spec = review::ReviewSpec::prepare(&f.session, &f.turn).await;
     assert!(spec.needs_draft());
+    assert!(review::DRAFT_INSTRUCTIONS.contains("Markdown in English"));
     let mut report = review_report();
     let draft = json!({"component":"order-export","requirements":"# Export\nOnly marked orders are exported."});
     spec.finish(
@@ -1346,7 +1352,7 @@ async fn review_saves_only_a_draft_and_reuses_it_without_granting_edit_access() 
     assert_eq!(fs::read_dir(f.dir.path().join("specs")).unwrap().count(), 1);
     assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
     let text = fs::read_to_string(&path).unwrap();
-    assert!(text.contains("не согласованы"));
+    assert!(text.contains("have not been approved"));
     assert!(text.contains("Only marked orders"));
     assert!(require_approval(&f.turn).is_err());
     fs::write(&path, "manual revision").unwrap();
@@ -1405,7 +1411,7 @@ async fn review_does_not_replace_a_file_or_save_unverified_content() {
     let mut report = review_report();
     spec.finish(&f.session, &f.turn, &mut report, draft, &Default::default())
         .await;
-    assert!(report.overall_explanation.contains("не сохранён"));
+    assert!(report.overall_explanation.contains("was not saved"));
     assert_eq!(fs::read_to_string(path).unwrap(), "user text");
     assert!(f.lookup().await["active_task"].is_null());
 }
@@ -1413,10 +1419,12 @@ async fn review_does_not_replace_a_file_or_save_unverified_content() {
 #[test]
 fn approval_summary_keeps_the_title_and_lists_each_concrete_change_once() {
     assert_eq!(
-        approval_summary(
-            "Проверить экспорт\n\n- Добавить CSV\n• Сохранить JSON\nПроверить кодировку"
-        ),
-        "Проверить экспорт\n• Добавить CSV\n• Сохранить JSON\n• Проверить кодировку"
+        approval_summary("Check export\n\n- Add CSV\n• Keep JSON\nCheck encoding"),
+        "Check export\n• Add CSV\n• Keep JSON\n• Check encoding"
     );
-    assert_eq!(approval_summary("Обновить README"), "Обновить README");
+    assert_eq!(approval_summary("Update README"), "Update README");
+    assert_eq!(
+        approval_summary("Élargir le rapport\n- Ajouter le dépôt de Zürich"),
+        "Élargir le rapport\n• Ajouter le dépôt de Zürich"
+    );
 }

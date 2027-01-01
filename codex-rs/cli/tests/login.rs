@@ -550,6 +550,9 @@ async fn debug_prompt_input_has_spec_workflow_without_automatic_attribution() ->
     assert!(!prompt.contains("<git_attribution>"));
     assert_eq!(prompt.matches("Conventional Commits 1.0.0").count(), 1);
     for marker in [
+        "Use the user's language for chat and approval summaries",
+        "Write repository files in English by default",
+        "Write commit messages in English",
         "type: description",
         "type(scope): description",
         "!:",

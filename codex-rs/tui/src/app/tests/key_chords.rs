@@ -88,13 +88,14 @@ const fn ctrl(ch: char) -> KeyEvent {
     KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL)
 }
 
+// The Russian layout maps physical C and D to Cyrillic small es and ve.
 const RUSSIAN_CTRL_C: KeyEvent = KeyEvent {
     base_layout: Some(('c', KeyModifiers::CONTROL)),
-    ..ctrl('с')
+    ..ctrl('\u{0441}')
 };
 const RUSSIAN_CTRL_D: KeyEvent = KeyEvent {
     base_layout: Some(('d', KeyModifiers::CONTROL)),
-    ..ctrl('в')
+    ..ctrl('\u{0432}')
 };
 
 #[tokio::test]
@@ -104,7 +105,7 @@ async fn kitty_control_keys_fall_back_when_the_layout_binding_is_inactive() -> R
     let mut tui = crate::tui::test_support::make_test_tui()?;
     apply_keymap(
         &mut app,
-        toml::from_str("[list]\nmove_down = ['ctrl-с', 'ctrl-в']")?,
+        toml::from_str("[list]\nmove_down = ['ctrl-\u{0441}', 'ctrl-\u{0432}']")?,
     )?;
     let thread_id = ThreadId::new();
     app.chat_widget.handle_server_notification(
@@ -143,12 +144,12 @@ async fn kitty_control_keys_fall_back_when_the_layout_binding_is_inactive() -> R
 async fn kitty_control_keys_dispatch_active_layout_bindings_before_fixed_shortcuts() -> Result<()> {
     let (mut app, mut tui, mut app_server) = chord_app().await?;
     let config = toml::from_str(
-        r#"
+        "
             [global]
-            toggle_raw_output = "ctrl-в"
+            toggle_raw_output = 'ctrl-\u{0432}'
             [composer]
-            history_search_previous = "ctrl-с"
-        "#,
+            history_search_previous = 'ctrl-\u{0441}'
+        ",
     )?;
     apply_keymap(&mut app, config)?;
 
@@ -164,7 +165,8 @@ async fn kitty_physical_ctrl_c_cancels_approval_with_safe_layout_accept_binding(
     let (mut app, mut events, _operations) = make_test_app_with_channels().await;
     let mut app_server = start_config_write_test_app_server(&app).await?;
     let mut tui = crate::tui::test_support::make_test_tui()?;
-    assert!(apply_keymap(&mut app, toml::from_str("[approval]\napprove = 'ctrl-с'")?).is_err());
+    let ambiguous = toml::from_str("[approval]\napprove = 'ctrl-\u{0441}'")?;
+    assert!(apply_keymap(&mut app, ambiguous).is_err());
     apply_keymap(&mut app, toml::from_str("[approval]\napprove = 'alt-y'")?)?;
     let thread_id = ThreadId::new();
     app.configure_test_thread(thread_id);
@@ -216,7 +218,8 @@ async fn kitty_physical_ctrl_c_cannot_confirm_full_access_through_list_binding()
         let (mut app, mut events, _operations) = make_test_app_with_channels().await;
         let mut app_server = start_config_write_test_app_server(&app).await?;
         let mut tui = crate::tui::test_support::make_test_tui()?;
-        assert!(apply_keymap(&mut app, toml::from_str("[list]\naccept = 'ctrl-с'")?).is_err());
+        let ambiguous = toml::from_str("[list]\naccept = 'ctrl-\u{0441}'")?;
+        assert!(apply_keymap(&mut app, ambiguous).is_err());
         apply_keymap(&mut app, toml::from_str("[list]\naccept = 'alt-y'")?)?;
         let preset = codex_utils_approval_presets::builtin_approval_presets()
             .into_iter()
@@ -245,7 +248,7 @@ async fn kitty_physical_ctrl_c_cannot_confirm_full_access_through_list_binding()
                 ..ctrl(if modifiers == KeyModifiers::ALT {
                     'y'
                 } else {
-                    'с'
+                    '\u{0441}'
                 })
             },
         )
@@ -283,7 +286,8 @@ async fn kitty_physical_ctrl_c_cannot_approve_guardian_denial_through_list_bindi
         let (mut app, mut events, _operations) = make_test_app_with_channels().await;
         let mut app_server = start_config_write_test_app_server(&app).await?;
         let mut tui = crate::tui::test_support::make_test_tui()?;
-        assert!(apply_keymap(&mut app, toml::from_str("[list]\naccept = 'ctrl-с'")?).is_err());
+        let ambiguous = toml::from_str("[list]\naccept = 'ctrl-\u{0441}'")?;
+        assert!(apply_keymap(&mut app, ambiguous).is_err());
         apply_keymap(&mut app, toml::from_str("[list]\naccept = 'alt-y'")?)?;
         let thread_id = ThreadId::new();
         app.configure_test_thread(thread_id);
@@ -331,7 +335,7 @@ async fn kitty_physical_ctrl_c_cannot_approve_guardian_denial_through_list_bindi
                 ..ctrl(if modifiers == KeyModifiers::ALT {
                     'y'
                 } else {
-                    'с'
+                    '\u{0441}'
                 })
             },
         )
@@ -1128,7 +1132,11 @@ async fn legacy_terminal_preserves_configured_composer_alt_shortcuts() -> Result
 #[tokio::test]
 async fn terminal_fallbacks_preserve_active_chord_strokes() -> Result<()> {
     for (binding, prefix, completion) in [
-        ("ctrl-в ctrl-с", RUSSIAN_CTRL_D, RUSSIAN_CTRL_C),
+        (
+            "ctrl-\u{0432} ctrl-\u{0441}",
+            RUSSIAN_CTRL_D,
+            RUSSIAN_CTRL_C,
+        ),
         (
             "alt-q r",
             KeyEvent::new(KeyCode::Char('q'), KeyModifiers::ALT),
@@ -2468,8 +2476,8 @@ async fn key_capture_receives_voice_shortcut_and_chord_prefix() -> Result<()> {
     let f8 = KeyCode::F(8).into();
     let f12 = KeyCode::F(12).into();
     for (config, key, expected) in [
-        ("", RUSSIAN_CTRL_C, "ctrl-с"),
-        ("", RUSSIAN_CTRL_D, "ctrl-в"),
+        ("", RUSSIAN_CTRL_C, "ctrl-\u{0441}"),
+        ("", RUSSIAN_CTRL_D, "ctrl-\u{0432}"),
         ("", f8, "f8"),
         ("[chat]\ntoggle_voice = 'f8 v'", f8, "f8"),
         ("[global]\nhide_pane = 'f12'", f12, "f12"),

@@ -1,25 +1,29 @@
-# Спецификация Codex Harness
+# Codex Harness specification
 
-[Требования к продукту](codex-harness.md) · [План](plan.md) · [Приёмка](validation.md) · [Решения](decisions.md) · [Дорожная карта](../roadmap.md)
+[Product requirements](codex-harness.md) · [Plan](plan.md) · [Validation](validation.md) · [Decisions](decisions.md) · [Roadmap](../roadmap.md)
 
-## Задача
+## Objective
 
-По авторскому ТЗ `~/Downloads/codex-harness-spec.md` подготовлена спецификация для `harness-cli`. Полный состав требований к продукту и границы входят в эту спеку по ссылке [Codex Harness](codex-harness.md). Исходный документ оставить без изменений. Текущая итерация охватывает только этап 1 из приложения B. Распределить работу между субагентами и поручить независимую проверку другим субагентам.
+The author supplied `~/Downloads/codex-harness-spec.md` for `harness-cli`. This specification incorporates the complete product requirements and scope by reference to [Codex Harness](codex-harness.md). Preserve the external original. The controller iteration covers only stage 1 of Appendix B. Assign implementation to subagents and independent verification to different subagents.
 
-## Исходное состояние
+## Starting point
 
-В проекте описаны работа по спецификации в интерактивном CLI и нейтральный вывод. Реализованы хранение документов в `specs/`, согласование изменений в чате и восстановление контекста. На этапе 0 подготовлены карта интеграции, соответствие восьми разделов этапам и проверкам, [аудит и контрольный прогон](baseline.md), воспроизводимая выборка A/B/C. Проверены доступные сценарии штатного CLI, Exec Server и доступность Docker API. Ограничения измерений и порядок контрольного прогона сохранены в отчёте. Материалы переданы через [PR № 1](https://github.com/osoka34/harness-cli/pull/1).
+The interactive CLI supports specification-driven work and neutral output. It stores documents under `specs/`, requests approval in chat and restores context. Stage 0 mapped integration points, linked all eight sections to stages and checks, completed the [audit and baseline](baseline.md) and prepared a reproducible A/B/C fixture. It exercised available CLI scenarios and Exec Server and checked Docker API connectivity. The report records measurement limitations and the baseline procedure. [PR #1](https://github.com/osoka34/harness-cli/pull/1) delivered these materials.
 
-## Результат и границы этапа 1
+## Stage 1 deliverables and scope
 
-- Сохранить смысл, терминологию, ограничения и приоритеты автора. Поддерживать ссылки, план, журнал решений, результаты и дорожную карту. Отделять параметры эксперимента от согласованных лимитов.
-- В отдельной библиотеке Rust/Tokio реализовать минимальный цикл задачи с тестовым исполнителем, управляемыми часами и явным выбором тестовой БД. Проверить профиль приложения A и отказ на некорректных настройках. Не подключать автономное выполнение к штатному CLI.
-- Реализовать SQLite с миграциями, единственным писателем, ограниченной очередью и атомарной записью состояния, события и outbox. Проверить версии переходов, защиту от устаревших попыток и повторной доставки, сохранность данных при повторном открытии и откат при ошибке.
-- Проверить граф зависимостей, доступные слоты и конфликты путей, разделение фазы и состояния исполнения, ожидание значимых событий, конкурирующий резерв бюджета, сверку расхода, таймауты и дедлайны на искусственных событиях. Для KPI проверить только формулы на тестовых данных по D009.
-- Привлечь субагентов к выполнению, провести независимую проверку субагентами, устранить подтверждённые недостатки и повторить проверки. Зафиксировать результаты и ограничения.
-- Закрепить в общих решениях проекта английский язык сообщений коммитов. Проверить состав изменений, создать коммит этапа 1 на английском в формате Conventional Commits, отправить ветку и открыть PR в `osoka34/harness-cli:main`. Сверить опубликованные изменения и передать ссылку пользователю. Слияние выполняет пользователь.
-- Остановиться после этапа 1. Этапы 2–7, реальная нагрузка, платные вызовы модели, интеграция метрик и изменение исходного ТЗ в эту итерацию не входят.
+- Preserve the author's meaning, terminology, constraints and priorities. Maintain the links, plan, decision log, results and roadmap. Distinguish experimental parameters from approved limits.
+- Implement a minimal task loop in a separate Rust/Tokio library with a test backend, controlled clock and explicitly selected test database. Validate the Appendix A profile and reject invalid settings. Keep autonomous execution disconnected from the standard CLI.
+- Implement SQLite migrations, a single writer, a bounded queue and atomic updates to state, event log and outbox. Test transition versions, stale attempts, duplicate delivery, persistence on reopen and rollback on failure.
+- Test the dependency graph, available slots, path conflicts, separate phases and execution states, significant event delivery, competing budget reservations, usage reconciliation, timeouts and deadlines with synthetic events. Only test KPI formulas on synthetic inputs per D009.
+- Use subagents for implementation and independent review. Resolve confirmed findings, rerun checks and record results and limitations.
+- Record English commit messages in the shared project decisions. Check the change set, create an English Conventional Commit for stage 1, push the branch and open a PR against `osoka34/harness-cli:main`. Verify the published changes and share the link. The user handles the merge.
+- Stop after stage 1. Stages 2–7, real workloads, paid model calls, metrics integration and changes to the original source specification are outside this iteration.
 
-## Открытые детали
+## Repository language change
 
-Пользовательское включение режима, постоянное размещение и хранение реальных артефактов и доступ к чувствительным доказательствам уточнить перед соответствующей интеграцией. Решения по реальной нагрузке отложены до соответствующих этапов плана.
+Use English by default for repository content, including project instructions, system prompts, generated specifications, review drafts, documentation, examples, UI defaults and commit messages. Translate the in-repository product specification in full while retaining the external source and its historical provenance. Preserve decision IDs, requirements, algorithms, test coverage, links, code references and data formats. Keep chat responses in the user's language. Preserve multilingual input support and Unicode test intent. Check tracked files and new project files for remaining Russian text, validate references and run affected tests. Do not rewrite history, publish this translation or start stage 2 as part of this change.
+
+## Open details
+
+Decide how users enable the mode, where real artifacts persist, how long they are kept and who can access sensitive evidence before integrating those capabilities. Defer real workload decisions to the relevant stages of the plan.

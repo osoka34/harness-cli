@@ -1,63 +1,64 @@
-# Приёмка ответов, коммитов и PR
+# Validation of responses, commits and PRs
 
-[Дорожная карта](../roadmap.md) · [Требования](requirements.md) · [План](plan.md) · [Решения](decisions.md)
+[Roadmap](../roadmap.md) · [Requirements](requirements.md) · [Plan](plan.md) · [Decisions](decisions.md)
 
-Статус — автоматические проверки прошли. Ручная приёмка ответов и итогового текста
-коммитов и PR остаётся открытой.
+Automated checks passed. Manual acceptance of responses and final commit
+and PR text remains open.
 
-## Каталог моделей, 16 декабря 2026 года
+## Model catalog, 16 December 2026
 
-- [x] Прошли два теста преобразования каталога в терминале с фильтром
-  `model_preset_from_api_model`. Рекламный текст не попадает в карточку модели,
-  модель остаётся в списке, имя замены и дата прекращения поддержки сохранены.
-- [x] В свежей сессии CLI на `main` с локальным имитатором модели на старте
-  показан совет по сочетаниям клавиш. Рекламы GPT-6.1 нет. В запросе модели
-  присутствует правило Conventional Commits, блок автоматической подписи отсутствует.
+- [x] Two terminal catalog conversion tests matching `model_preset_from_api_model`
+  passed. The model card excludes promotional text. The model stays in the list,
+  and the replacement name and end-of-support date are preserved.
+- [x] A fresh CLI session on `main` with a local model simulator displayed a
+  keyboard shortcut tip at startup. No GPT-6.1 ad appeared. The model request
+  contained the Conventional Commits rule and omitted the automatic attribution block.
 
-## Результаты первой итерации
+## First iteration results
 
-- Прошли 3 теста расширения, 7 интеграционных тестов app-server, 15 тестов
-  подсказок и `reset_creates_fresh_baseline`. Серверные тесты повторно запущены
-  с разрешённым локальным сервером, чтобы исключить пропуск сетевых сценариев.
-- Тест CLI из [проверок интервью](../2026-12-15-spec-workflow/validation.md)
-  подтвердил отсутствие автоподписи в отладочном промпте.
-- Проверены запросы к тестовому серверу. Реальные коммиты и PR не создавались.
+- 3 extension tests, 7 app-server integration tests, 15 tip tests and
+  `reset_creates_fresh_baseline` passed. The server tests ran again with a local
+  server allowed to ensure the network scenarios ran.
+- The CLI test from the [interview checks](../2026-12-15-spec-workflow/validation.md)
+  confirmed that the debug prompt contained no automatic attribution.
+- Requests to the test server were checked. No real commits or PRs were created.
 
-## Проверка Conventional Commits 16 декабря 2026
+## Conventional Commits verification, 16 December 2026
 
-Прошли все 14 тестов `cargo test -p codex-cli --test login`. Сборка использовала
-локальную копию V8 на ревизии из Cargo.lock во временной рабочей папке.
-В выводе `target/debug/codex debug prompt-input` правило встречается один раз,
-автоподписи нет. Проверка охватывает инструкции, которые получает агент.
+All 14 tests in `cargo test -p codex-cli --test login` passed. The build used
+a local copy of V8 at the revision from Cargo.lock in a temporary working directory.
+The output of `target/debug/codex debug prompt-input` contains the rule once and
+omits automatic attribution. This check covers the instructions the agent receives.
 
-## Критерии
+## Criteria
 
-- [x] Интеграционный тест проверяет оба формата заголовка, все 11 типов,
-  признаки несовместимого изменения и отсутствие автоматической атрибуции.
+- [x] The integration test checks both subject formats, all 11 types, breaking
+  change markers and the absence of automatic attribution.
+- [ ] Asked to suggest messages for a new feature, a refactor and an update to
+  maintenance files, the agent selects `feat`, `refactor` and `chore`, respectively.
+  The agent creates commits only on explicit request. A breaking change includes
+  `!` or `BREAKING CHANGE:` in the message.
+- [ ] In a test project with free-form commit history, `/init` specifies
+  Conventional Commits in the new AGENTS.md.
+- [ ] With the server setting both enabled and disabled, a fresh prompt leaves
+  attribution optional. Restoring an old session cancels the prior requirement.
+  Test commits, amendments, PR creation and PR updates add no automatic
+  attribution and preserve other authors' signatures.
+- [ ] Ordinary responses and tips contain no ads. Setup instructions for a
+  specific provider retain the correct names, commands and addresses.
+- [x] Neither the debug prompt nor the server requests the setting for automatic
+  attribution. Restoring the history again does not duplicate the instruction
+  canceling the old requirement.
+- [x] The internal Git snapshot contains no promotional attribution.
+- [ ] The PR template, hidden markers and user-provided `Signed-off-by` remain unchanged.
+- [ ] Important notices and data recipient information remain visible.
 
-- [ ] На просьбу предложить сообщения для новой функции, рефакторинга и обновления
-  служебных файлов агент выбирает `feat`, `refactor` и `chore` соответственно.
-  Без явной просьбы коммиты не создаются. При нарушении совместимости в сообщении
-  есть `!` или `BREAKING CHANGE:`.
-- [ ] В тестовом проекте со свободным форматом истории `/init` указывает
-  Conventional Commits в новом AGENTS.md.
-- [ ] При включённой и выключенной серверной настройке свежий промпт не требует подписи.
-  После восстановления старой сессии требование не действует. В тестовых commit, amend,
-  создании и обновлении PR нет автоматической подписи. Чужие подписи сохранены.
-- [ ] В обычном ответе и подсказках нет рекламы. Инструкции по настройке конкретного
-  провайдера сохраняют корректные имена, команды и адреса.
-- [x] Отладочный промпт и сервер не запрашивают настройку ради автоподписи.
-  При повторном восстановлении истории отмена старой инструкции не дублируется.
-- [x] Внутренний снимок Git создаётся без рекламной подписи.
-- [ ] Шаблон PR, скрытые маркеры и пользовательские `Signed-off-by` остаются прежними.
-- [ ] Важные уведомления и сведения о получателе данных по-прежнему видны.
+## Automated checks
 
-## Автоматические проверки
-
-Проверять запросы модели и аргументы тестовых Git-инструментов без публикации реального PR.
-Актуализировать `ext/git-attribution/src/git_attribution_tests.rs`,
-`app-server/tests/suite/v2/git_attribution.rs`, `cli/tests/login.rs` и тесты подсказок.
-После реализации запустить из `codex-rs/`
+Check model requests and arguments to test Git tools without publishing a real PR.
+Update `ext/git-attribution/src/git_attribution_tests.rs`,
+`app-server/tests/suite/v2/git_attribution.rs`, `cli/tests/login.rs` and tip tests.
+After implementation, run these commands from `codex-rs/`.
 
 ```sh
 cargo test -p codex-tui tooltips
@@ -66,8 +67,8 @@ cargo test -p codex-app-server git_attribution
 cargo test -p codex-cli --test login
 ```
 
-## Ручная приёмка
+## Manual acceptance
 
-Сравнить предложенные агентом сообщения с исходным текстом пользователя. Проверить
-обычный ответ, технический вопрос о конкретном провайдере и стартовые подсказки.
-Записать результаты и замечания перед завершением фазы.
+Compare the agent's proposed messages with the user's original text. Check
+an ordinary response, a technical question about a specific provider and startup
+tips. Record results and findings before closing the phase.

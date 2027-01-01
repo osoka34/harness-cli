@@ -1,90 +1,90 @@
-# Этап 0. Исходное состояние Codex Harness
+# Stage 0. Codex Harness baseline
 
-[Границы](requirements.md) · [Карта форка](plan.md#карта-форка) · [Приёмка V0](validation.md#v0) · [Решения](decisions.md#d008-контрольный-прогон-до-разработки-контроллера)
+[Scope](requirements.md) · [Fork map](plan.md#fork-map) · [Validation V0](validation.md#v0) · [Decisions](decisions.md#d008-baseline-run-before-controller-development)
 
-1 января 2027 · `main` · `d30bd3268722668e20a6c3257fb2eacfd5cbe697`
-macOS 27.0.1 arm64, rustc и Cargo 1.100.1, Python 3.14.6, Git 2.49.0.
+1 January 2027 · `main` · `d30bd3268722668e20a6c3257fb2eacfd5cbe697`
+macOS 27.0.1 arm64, rustc and Cargo 1.100.1, Python 3.14.6, Git 2.49.0.
 
-В начале работы в рабочей копии были изменения дорожной карты и новая папка спеки. Продуктовый код не меняли. Проверяем локальную сборку, обычный режим и контрольные примеры. В проверках CLI используются временные профили и фиктивные данные. Платные запросы исключены.
+This report records the stage 0 checks before the [English migration](../decisions.md#d004-english-repository-content). Revisions and checksums identify the versions checked at that time. The working copy initially contained roadmap changes and a new specification directory. Product code was unchanged. The checks covered the local build, standard mode and reference examples. CLI checks used temporary profiles and dummy data. No paid calls were made.
 
-## Контрольная выборка V0
+## V0 baseline sample
 
-[Внешняя проверка](baseline_fixture.py) использует только стандартную библиотеку Python и Git. Целевая среда — POSIX, Python ≥ 3.8 и Git с поддержкой `init --initial-branch` и `--object-format=sha1`. Из корня проекта запустить
+The [external checker](baseline_fixture.py) uses only the Python standard library and Git. It targets POSIX, Python ≥ 3.8 and Git with support for `init --initial-branch` and `--object-format=sha1`. Run the following from the project root.
 
 ```sh
 fixture=specs/2027-01-01-codex-harness/baseline_fixture.py
 python3 -I "$fixture" selftest
 ```
 
-Команда создаёт и удаляет два временных репозитория, меняет только их содержимое. Для ручного прогона `repo=$(python3 -I "$fixture" create)` создаёт отдельную рабочую копию в `/tmp` и оставляет её на диске. Проверять командой `python3 -I "$fixture" check "$repo" A`, подставляя также B или C. Код 0 означает совпадение, 1 — расхождение или ошибку функции, 2 — требуется диагностика (включая недоступные модули, ошибки ввода-вывода, таймаут 5 с, отсутствие исходника или невыполненную A для C). Запускать только на доверенных синтетических примерах. Проверяется содержимое рабочей копии. Проверка не подтверждает происхождение коммита, права доступа или факт интеграции.
+The command creates and removes two temporary repositories, changing only their contents. For a manual run, `repo=$(python3 -I "$fixture" create)` creates a separate working copy in `/tmp` and leaves it on disk. Check it with `python3 -I "$fixture" check "$repo" A`, substituting B or C as needed. Exit code 0 indicates a match, 1 indicates a mismatch or function error and 2 calls for diagnosis. Possible causes of code 2 include unavailable modules, I/O errors, a 5-second timeout, missing source or an incomplete A when checking C. Run only on trusted synthetic examples. The checker inspects working copy contents. It cannot establish commit provenance, access permissions or whether integration took place.
 
-| Задача и границы | Условие успеха | Наблюдение при самопроверке |
+| Task and scope | Success criterion | Self-test observation |
 | --- | --- | --- |
-| A · `tags.py` | `normalize` убирает пробелы по краям и приводит к нижнему регистру, сохраняя внутренние пробелы | На базе RED, после эталона A GREEN |
-| B · `mask.py` | `mask` заменяет символы на `*`, оставляя два последних только при длине больше двух | На базе RED, исключение на пустой строке RED, эталон GREEN без A |
-| C · `catalog.py` после A | `catalog` использует `tags.normalize`, удаляет пустые значения и повторы с сохранением порядка. Отдельная проба подменяет нормализатор | До A BLOCKED, на базе с A RED, с эталоном GREEN |
+| A · `tags.py` | `normalize` trims leading and trailing spaces and converts to lowercase while preserving internal spaces | RED on the base, GREEN with reference solution A |
+| B · `mask.py` | `mask` replaces characters with `*`, retaining the last two only if the length exceeds two | RED on the base, RED on an exception for the empty string, GREEN with the reference solution without A |
+| C · `catalog.py` after A | `catalog` uses `tags.normalize` and removes empty values and duplicates while preserving order. A separate probe substitutes the normalizer | BLOCKED before A, RED on the base with A, GREEN with the reference solution |
 
-Оба цикла дали одну и ту же последовательность локальных ревизий. Повтор с системным Python 3.9.6 и Apple Git 2.54.0 дал те же результаты. Apple Git предупредил о переходе на `/tmp` для временных файлов.
+Both cycles produced the same sequence of local revisions. Repeating with system Python 3.9.6 and Apple Git 2.54.0 yielded the same results. Apple Git warned that it was switching to `/tmp` for temporary files.
 
-| Снимок | SHA |
+| Snapshot | SHA |
 | --- | --- |
-| База | `8c355c56445e28fb54f1f91ebda1f652243ddd1e` |
-| С эталоном A | `7088d05a9841d25f72f8688cce4673628f0bc239` |
-| С эталонами A, B и C | `7b95e646d40e11cabbe06283e03302b3000e15ec` |
+| Base | `8c355c56445e28fb54f1f91ebda1f652243ddd1e` |
+| With reference solution A | `7088d05a9841d25f72f8688cce4673628f0bc239` |
+| With reference solutions A, B and C | `7b95e646d40e11cabbe06283e03302b3000e15ec` |
 
-Последний снимок проходит все три проверки. Эталонные решения добавляет сама самопроверка. Для будущего сравнения нужно выдавать только описание задачи и исходники, хранить эталоны вне доступа исполнителя и фиксировать проверяемое дерево. Скрипт не запускает воркеров.
+The last snapshot passes all three checks. The self-test adds the reference solutions itself. For future comparisons, provide only task descriptions and source files, keep reference solutions out of the executor's reach and record the tree under test. The script starts no workers.
 
-## Что показал аудит варианта B
+## Findings from the audit of backend B
 
-- [Сервер](../../codex-rs/exec-server/src/server/session_registry.rs) использует `RECOVERY_RETENTION` в 80 секунд для отсоединённой сессии вне модульных тестов. [Клиент](../../codex-rs/exec-server/src/client_recovery.rs) со стратегией переподключения ограничивает попытку восстановления окном 50 секунд. В [описании жизненного цикла](../../codex-rs/exec-server/README.md#lifecycle) указано завершение процессов при закрытии WebSocket. В этой ревизии возможна повторная привязка. После истечения срока отключённая сессия удаляется и процессы останавливаются. Сохранять долгие операции бессрочно этот механизм не обещает.
-- Обычный [канал stdio](../../codex-rs/exec-server/src/client_transport.rs) выбирается через `StdioCommand`. В [клиенте](../../codex-rs/exec-server/src/client.rs) для этого пути передаётся `reconnect_strategy=None`. Автоматического переподключения нет. Прежде чем повторить операцию, нужно сверить её состояние.
-- [Выбор окружения](../../codex-rs/core/src/environment_selection.rs) отклоняет недоступный явный ID. `to_selections` оставляет только готовые среды. В исходном снимке с `Ready` и `Failed` вызов `resolve_env(None)` требует явного ID. Только если новый снимок после отбора содержит одну готовую среду, она выбирается неявно. Для варианта B предстоит проверить передачу и отзыв привязки при делегировании и возобновлении. Запуск на хосте при сбое не установлен.
-- [Согласование](../../codex-rs/core/src/tools/handlers/spec_workflow.rs) зависит от `SessionSource::Cli`, включённых инструкций и ограничений корневой сессии. Действующий `Grant` проверяется для конкретного проекта и окружения. Эти проверки не доказывают наличие ролевых ограничений milestone.
+- Outside unit tests, the [server](../../codex-rs/exec-server/src/server/session_registry.rs) sets `RECOVERY_RETENTION` to 80 seconds for a detached session. With a reconnection strategy, the [client](../../codex-rs/exec-server/src/client_recovery.rs) limits recovery attempts to a 50-second window. The [lifecycle description](../../codex-rs/exec-server/README.md#lifecycle) says processes terminate when the WebSocket closes. This revision allows reattachment. Once retention expires, the server removes the detached session and stops its processes. This mechanism offers no guarantee that long operations will survive indefinitely.
+- `StdioCommand` selects the standard [stdio transport](../../codex-rs/exec-server/src/client_transport.rs). The [client](../../codex-rs/exec-server/src/client.rs) passes `reconnect_strategy=None` on this path. There is no automatic reconnection. Reconcile the operation's state before retrying.
+- [Environment selection](../../codex-rs/core/src/environment_selection.rs) rejects an unavailable explicit ID. `to_selections` retains only ready environments. In the initial snapshot with `Ready` and `Failed`, `resolve_env(None)` requires an explicit ID. Implicit selection occurs only if a new filtered snapshot contains a single ready environment. For B, transfer and revocation of the binding during delegation and resumption still need testing. The audit did not establish whether failure triggers execution on the host.
+- [Approval](../../codex-rs/core/src/tools/handlers/spec_workflow.rs) depends on `SessionSource::Cli`, enabled instructions and root session restrictions. The check validates the active `Grant` for a specific project and environment. These checks do not establish that milestone role restrictions are in place.
 
-## Показатели до изменения процесса
+## Metrics before changing the workflow
 
-Правила подсчёта — [§ 8.3, версия 1.0](codex-harness.md#83-четыре-базовых-kpi). Для этой выборки нет журнала реального выполнения агентами и независимой приёмки. Время сборки и самопроверки учитывается отдельно. Контрольные числа из примера ТЗ не заменяют измерения.
+[Section 8.3 of v1.0](codex-harness.md#83-four-core-kpis) defines the calculations. This sample has no log of real agent execution and independent acceptance. Build and self-test times are tracked separately. The specification's example figures cannot substitute for measurements.
 
-| Показатель | Значение | Каких данных нет |
+| Metric | Value | Missing data |
 | --- | --- | --- |
-| Время на принятую задачу | `null` | Интервал кампании и количество независимо принятых задач |
-| Приёмка с первого раза | `null` | Первые вердикты и число задач, переданных на ревью |
-| Доля исправлений | `null` | Активные интервалы по агентам и связи с подтверждёнными дефектами |
-| Автономность | `null` | Активные агент-часы, содержательные вмешательства и непрерывные интервалы |
-| Токены, стоимость и ресурсы агентов | `null` | Сведения провайдера, тариф и измерения нагрузки в сопоставимом запуске |
+| Time per accepted task | `null` | Campaign interval and number of independently accepted tasks |
+| First-pass acceptance | `null` | Initial verdicts and number of tasks submitted for review |
+| Rework share | `null` | Active intervals by agent and links to confirmed defects |
+| Autonomy | `null` | Active agent-hours, substantive interventions and uninterrupted intervals |
+| Agent tokens, cost and resources | `null` | Provider data, prices and load measurements for a comparable run |
 
-### Как получить пропущенные измерения
+### How to collect the missing measurements
 
-1. До сравнения зафиксировать разрешённый профиль модели, версии промптов, бюджет, ресурсы, состояние кеша, критерии, политику доступа и границы времени UTC. Входы V0 фиксированы, генератор случайных чисел не используется.
-2. Выполнить A и B на одной исходной базе обычным CLI. Запустить C после интеграции A. Для каждой задачи сохранить ревизию, результат внешней проверки, время первого ревью, вердикт, замечания и решения человека. Отдельно считать клики подтверждения и содержательные вмешательства, изменившие ход работ.
-3. В отсутствие автоматического журнала вручную вести интервалы с началом и концом UTC, ID агента и задачи, ролью, видом работы и ID подтверждённого замечания для исправлений. Включать ожидание запущенных агентом инструментов и модели. Исключать очередь и ожидание человека. Первичный RED → GREEN не относится к исправлениям. Не дублировать один интервал при нескольких замечаниях. Записывать время непрерывной работы между вмешательствами. Не публиковать код, ключи или необработанные логи.
-4. Повторить с теми же входами и ресурсами при изменении одного фактора. Считать уникальные задачи, объединять перекрывающиеся интервалы одного агента. Отдельно показывать незавершённые проверки, пропуски и разброс повторов. При отсутствии вмешательств сообщить непрерывное время по часам.
+1. Before comparison, fix the authorized model profile, prompt versions, budget, resources, cache state, criteria, access policy and UTC time boundaries. V0 inputs are fixed and use no random number generator.
+2. Run A and B on the same initial base with the standard CLI. Start C after integrating A. For each task, save the revision, external check result, time of first review, verdict, findings and human decisions. Count confirmation clicks separately from substantive interventions that changed the course of work.
+3. Without automatic logging, manually record intervals with UTC start and end times, agent and task IDs, role, work type and, for fixes, the confirmed finding ID. Include time waiting for tools and model calls started by the agent. Exclude queue time and waits for a human. The initial RED → GREEN cycle is excluded from rework. Count an interval only once if it covers several findings. Record uninterrupted working time between interventions. Keep code, keys and raw logs private.
+4. Repeat with the same inputs and resources, changing one factor. Count unique tasks and merge overlapping intervals for each agent. Report unfinished checks, gaps and variation across runs separately. If there are no interventions, report uninterrupted wall-clock time.
 
-## Сборка и локальные проверки
+## Build and local checks
 
-В каталоге `codex-rs` основная команда — `cargo build --locked --bin codex`. Для офлайн-сборки изначально отсутствовал подмодуль ICU в кеше V8. Для проверки до завершения загрузки использована отдельная временная копия исходников, без `.git`, `target`, `node_modules` и `specs`. Во временной копии в корневом `Cargo.toml` workspace заменён только источник V8 с Git на локальный путь к checkout той же ревизии `90a65f887a0c0f048f3784afbcb320b373c8a2e0`. Убрана только соответствующая строка `source` в копии `Cargo.lock`. Для проекта файлы зависимостей остались прежними.
+The primary command in `codex-rs` is `cargo build --locked --bin codex`. The V8 cache initially lacked the ICU submodule needed for an offline build. To run checks while the download was in progress, we used a separate temporary source copy excluding `.git`, `target`, `node_modules` and `specs`. In that copy's workspace root `Cargo.toml`, we changed only the V8 source from Git to a local checkout of the same revision, `90a65f887a0c0f048f3784afbcb320b373c8a2e0`. We removed only the corresponding `source` line from the copy of `Cargo.lock`. The project's dependency files remained unchanged.
 
-После загрузки зависимостей штатная сборка в рабочем репозитории завершилась успешно за 12 мин 00 с по отчёту Cargo, профиль dev с отладочной информацией. SHA-256 `codex-rs/target/debug/codex` — `765b648c4b3988287ce15b241264f8d73291d0ee2940c37b06b66e72ca87f237`. Режим milestone не включался.
+After dependencies downloaded, the standard build in the working repository succeeded in 12 min 00 s according to Cargo, using the dev profile with debug information. The SHA-256 of `codex-rs/target/debug/codex` was `765b648c4b3988287ce15b241264f8d73291d0ee2940c37b06b66e72ca87f237`. Milestone mode remained disabled.
 
-Временная сборка прошла за 3 мин 38 с по отчёту Cargo, с предупреждениями об `include_internal` и размере `__eh_frame`. Для неё и тестов использовались отдельный `CARGO_HOME`, `CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_INCREMENTAL=0`, `RUST_MIN_STACK=16777216`. Контрольная сумма SHA-256 проверенного бинарника `codex-cli 1.0.0` — `099d23a287f2aef8338ee12f82882fd82abb4ea27f6bd2d6ee807ab8e694c044`.
+Cargo reported that the temporary build succeeded in 3 min 38 s, with warnings about `include_internal` and the size of `__eh_frame`. That build and the tests used a separate `CARGO_HOME`, `CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_INCREMENTAL=0` and `RUST_MIN_STACK=16777216`. The tested `codex-cli 1.0.0` binary had SHA-256 `099d23a287f2aef8338ee12f82882fd82abb4ea27f6bd2d6ee807ab8e694c044`.
 
-Первые четыре проверки прошли на обоих бинарниках. Для них использовались временные профили. Для проверки входа HOME, CODEX_HOME и CODEX_SQLITE_HOME указывали на один временный каталог с файловым хранением учётных данных. Проверка Docker проведена отдельно.
+The first four checks passed on both binaries with temporary profiles. For the login check, `HOME`, `CODEX_HOME` and `CODEX_SQLITE_HOME` pointed to one temporary directory with file-based credential storage. Docker was checked separately.
 
-| Проверка | Наблюдаемый результат |
+| Check | Observed result |
 | --- | --- |
-| `codex debug prompt-input 'V0 fixture'` в репозитории V0 с локальной правкой и новым файлом | JSON содержит запрос, инструкции о `spec_context`, `submit_spec`, `continue_spec`, `inspect_repository`, lplan и independent-review. Правило Conventional Commits встречается один раз. Маркеры автоматической подписи отсутствуют. |
-| Пустой профиль, файловое хранение учётных данных | `codex login status` выдаёт `Not logged in`, код 1. `codex login --with-access-token` с фиктивным `not-a-jwt` через stdin отклоняет неверный формат с кодом 1. |
-| Сохранность тестового проекта после этих команд | Совпали HEAD, байты индекса, список путей верхнего уровня и содержимое файлов, включая правку `tags.py` и новый `keep.txt`. |
-| `codex exec-server --listen stdio` | Временный каталог, JSON-RPC `initialize` → `initialized` → `process/start` с `["/usr/bin/printf","v0-ok"]` → `process/read`. Получен stdout `v0-ok`, код 0. Сервер сообщил версию `0.0.0` и `sandboxType=none`. Это локальная проверка канала. |
-| `docker version --format '{{.Client.Version}} {{.Server.Version}}'` | **BLOCKED при первом прогоне**. Клиент 29.8.2, сервер OrbStack не ответил даже с доступом к сокету. При повторной проверке ниже соединение установлено. |
+| `codex debug prompt-input 'V0 fixture'` in the V0 repository with a local edit and a new file | The JSON contained the request and instructions for `spec_context`, `submit_spec`, `continue_spec`, `inspect_repository`, lplan and independent-review. The Conventional Commits rule appeared once. No automatic attribution markers appeared. |
+| Empty profile, file-based credential storage | `codex login status` returned `Not logged in`, exit code 1. `codex login --with-access-token` rejected the invalid format of the dummy `not-a-jwt` supplied on stdin, exit code 1. |
+| Integrity of the test project after these commands | HEAD, index bytes, top-level paths and file contents matched, including the edit to `tags.py` and the new `keep.txt`. |
+| `codex exec-server --listen stdio` | In a temporary directory, JSON-RPC `initialize` → `initialized` → `process/start` with `["/usr/bin/printf","v0-ok"]` → `process/read` produced stdout `v0-ok`, exit code 0. The server reported version `0.0.0` and `sandboxType=none`. This tested the transport locally. |
+| `docker version --format '{{.Client.Version}} {{.Server.Version}}'` | **BLOCKED on the first run.** Client 29.8.2. The OrbStack server did not respond even with socket access. The retry below established a connection. |
 
-### Повторная проверка Docker
+### Docker retry
 
-1 января 2027, 20:01 МСК · **PASSED**. `docker context show` вернул `orbstack`. В песочнице доступ к сокету запрещён. После разрешения доступа `docker version` вернул 29.10.2 для клиента и сервера, `docker info --format '{{.OperatingSystem}} {{.OSType}}/{{.Architecture}}'` вернул `OrbStack linux/aarch64`. Обе команды завершились с кодом 0. Проверена доступность API. Контейнеры не запускались, изоляция и ресурсные ограничения остаются предметом этапа 3.
+1 January 2027, 20:01 MSK · **PASSED**. `docker context show` returned `orbstack`. The sandbox denied socket access. With access granted, `docker version` returned 29.10.2 for both client and server, and `docker info --format '{{.OperatingSystem}} {{.OSType}}/{{.Architecture}}'` returned `OrbStack linux/aarch64`. Both commands exited with code 0. This confirmed API availability. No containers were started. Isolation and resource limits remain for stage 3.
 
-### Штатные тесты
+### Existing tests
 
-В `codex-rs` с параметрами временной сборки выполнена выборка
+We ran this selection in `codex-rs` with the temporary build settings.
 
 ```sh
 cargo test --locked --no-fail-fast -p codex-core -p codex-cli -p codex-exec-server \
@@ -96,25 +96,25 @@ cargo test --locked --no-fail-fast -p codex-core -p codex-cli -p codex-exec-serv
   login_with_access_token_rejects_invalid_jwt
 ```
 
-Первая попытка в песочнице дала 47 успешных тестов и 3 сбоя при работе с локальными серверами. Wiremock дважды получил отказ на открытие порта, а Exec Server завершился с `Operation not permitted`. Повтор той же выборки с `--offline`, разрешённым localhost, отдельным `CODEX_HOME` и без переменных авторизации прошёл полностью. Для Cargo флаг `--offline` ограничивает загрузку зависимостей.
+On the first sandboxed attempt, 47 tests passed and 3 failed while using local servers. Wiremock was denied permission to open a port twice and Exec Server exited with `Operation not permitted`. Repeating the same selection with `--offline`, localhost access, a separate `CODEX_HOME` and no authentication environment variables passed in full. Cargo's `--offline` flag restricts dependency downloads.
 
-| Цель | Пройдено | Что подтверждено |
+| Target | Passed | What the tests confirmed |
 | --- | ---: | --- |
-| [codex-core](../../codex-rs/core/src/tools/handlers/spec_workflow_tests.rs) | 45 | 44 проверки по фильтру `spec_workflow` и одна из [thread_manager_tests.rs](../../codex-rs/core/src/thread_manager_tests.rs). В ней `resume` и `fork` берут рабочий каталог по умолчанию и не восстанавливают выбранный ранее каталог из rollout |
-| [CLI login](../../codex-rs/cli/tests/login.rs) | 2 | Отказ для некорректного JWT и наличие инструкции по спеке без автоподписи с фиктивным профилем |
-| [CLI review](../../codex-rs/cli/tests/independent_review.rs) | 1 | Локальный имитатор получил критерии один раз, CLI вывел причину неполного ревью |
-| [Exec Server stdio](../../codex-rs/exec-server/src/client.rs) | 1 | После удаления клиента завершён дочерний процесс тестового сервера |
-| [Exec Server WebSocket](../../codex-rs/exec-server/tests/process.rs) | 1 | После переподключения восстановлена прежняя сессия с живым процессом до его явной остановки |
-| **Итого** | **50** | **0 ошибок в выборке. Полный workspace не запускался.** |
+| [codex-core](../../codex-rs/core/src/tools/handlers/spec_workflow_tests.rs) | 45 | 44 checks matched `spec_workflow` and one came from [thread_manager_tests.rs](../../codex-rs/core/src/thread_manager_tests.rs). In that test, `resume` and `fork` use the default working directory and do not restore the previously selected directory from the rollout |
+| [CLI login](../../codex-rs/cli/tests/login.rs) | 2 | Rejection of an invalid JWT and presence of specification instructions without automatic attribution using a dummy profile |
+| [CLI review](../../codex-rs/cli/tests/independent_review.rs) | 1 | The local mock received the criteria once and the CLI reported the reason for the incomplete review |
+| [Exec Server stdio](../../codex-rs/exec-server/src/client.rs) | 1 | Dropping the client terminated the child process running the test server |
+| [Exec Server WebSocket](../../codex-rs/exec-server/tests/process.rs) | 1 | Reconnecting restored the previous session with a live process that continued until explicitly stopped |
+| **Total** | **50** | **0 failures in the selection. The full workspace was not tested.** |
 
-### Контрольные взаимодействия без содержимого пользовательских чатов
+### Test interactions without user chat content
 
-| Действия в тестах | Проверенный ответ |
+| Test actions | Verified response |
 | --- | --- |
-| До согласования запросить сведения об окружении и поиск инструментов в Plan. Отдельно попробовать `touch early.txt` | Сведения и поиск доступны, команда отклонена. Чтение README проверено в обычном режиме |
-| Согласовать создание документов, обновить план, продолжить задачу в том же чате | Создано восемь документов, продолжение проходит с действующим разрешением |
-| Отменить согласование или прервать задачу | При отмене документы не записаны, после прерывания старое разрешение недействительно |
-| В новом чате выбрать сохранённую папку | Восстановлены документы, для изменения нужно новое подтверждение |
-| Запросить ревью с согласованной спекой, затем отдельно без неё | В первом сценарии подготовленный контекст содержит требования, но не значение `task_id`. Во втором создаётся только черновик, не дающий права на правки |
+| Before approval, request environment information and tool discovery in Plan mode. Separately try `touch early.txt` | Environment information and discovery were available. The command was denied. README access was checked in standard mode |
+| Approve document creation, update the plan and continue the task in the same chat | Eight documents were created. Work continued under the active grant |
+| Cancel approval or interrupt the task | Cancellation wrote no documents. After interruption, the old grant was invalid |
+| Select the saved directory in a new chat | Documents were restored. Changes required fresh confirmation |
+| Request review with an approved specification and separately without one | In the first scenario, the prepared context included the requirements and omitted the `task_id` value. In the second, it produced only a draft that granted no permission to edit |
 
-Эти сценарии проверены вызовами обработчиков и тестовым CLI. Полный диалог с живой моделью, вход в реальный аккаунт, поведение контейнеров и результаты автономной работы остаются за пределами полученных данных.
+These scenarios exercised handlers and the test CLI. The evidence does not cover a full conversation with a live model, login to a real account, container behavior or autonomous work outcomes.

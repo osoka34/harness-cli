@@ -1,145 +1,161 @@
-# План реализации работы по спецификации
+# Spec workflow implementation plan
 
-[Дорожная карта](../roadmap.md) · [Требования](requirements.md) · [Приёмка](validation.md) · [Решения](decisions.md)
+[Roadmap](../roadmap.md) · [Requirements](requirements.md) · [Validation](validation.md) · [Decisions](decisions.md)
 
-Статус — реализованы планирование по предложениям, согласование и память задачи между ходами CLI.
-Сценарий первой проверки — «обнови README».
+Proposal-based planning, approval and task memory across CLI turns are implemented.
+The first test scenario is “update the README”.
 
-1. [Шаблон](../../codex-rs/collaboration-mode-templates/templates/spec.md) описывает
-   сопровождение документов. [Правила lplan](../../codex-rs/collaboration-mode-templates/templates/lplan.md)
-   привязывают отложенные вопросы к зависимым шагам. Новые требования проходят через
-   `submit_spec`. Перед реализацией компонента агент фиксирует причины решений,
-   меняет план и критерии, после реализации записывает результат и следующий шаг.
-   Начинать с `spec_context`. Если подходящей спеки нет, подготовить черновик.
-2. [Обработчик](../../codex-rs/core/src/tools/handlers/spec_workflow.rs) использует
-   штатный блокирующий вопрос с отдельным идентификатором ответа. `submit_spec`
-   формирует название, пункты работ, путь, список новых файлов и фрагмент изменений
-   требований при пересмотре. [Окно терминала](../../codex-rs/tui/src/bottom_pane/request_user_input/mod.rs)
-   оформляет эти строки до переноса и сохраняет штатную навигацию. Пункт по умолчанию — «Уточнить».
-   Утверждение с примечанием требует обсуждения. Изменений протокола для этого не потребовалось.
-3. [Реестр](../../codex-rs/core/src/tools/registry.rs) проверяет разрешение до запуска
-   обработчика. Пока оно отсутствует, доступны чтение через `inspect_project`, `inspect_repository`,
-   `spec_context` и `view_image`, вопросы, сообщения пользователю и план. Сведения об
-   окружении, ожидание его готовности и поиск инструментов доступны и в Plan.
-   Найденный инструмент проходит отдельную проверку при вызове. Раннюю попытку
-   записи отклонять без меню. Повторную отправку согласованной спеки направлять
-   к `continue_spec`. См. [D010](decisions.md#d010-одно-согласование-на-задачу).
-4. Ядро сверяет исходное содержимое после согласования. Исполнитель создаёт каждый
-   недостающий документ только при отсутствии файла. Он готовит полную редакцию
-   во временном файле того же каталога. Перед атомарной заменой существующего
-   документа исполнитель сверяет открытый файл с исходной версией.
-   Ядро перечитывает весь комплект перед разрешением на правки. Ошибка сохраняет
-   черновик для повтора. Остальные существующие документы обновляет модель.
-5. [Память задачи](../../codex-rs/core/src/tools/handlers/spec_memory.rs) хранит
-   состояние в текущем чате. До согласования доступны предложенная
-   редакция и замечания. Выбор «Уточнить» сохраняет черновик в памяти до следующего
-   сообщения. Длинные поля из `active_task.truncated_fields` можно дочитать через
-   `spec_context` с `draft_field` и байтовым `offset` из предыдущего `next_offset`.
-   Просмотр другого окружения сохраняет задачу и скрывает её черновик.
-   Согласование привязано к окружению, корню проекта, папке и тексту
-   требований. Повторное утверждение заменяет предыдущее разрешение.
-6. В начале продолжения `spec_context` читает состояние и документы. При нескольких
-   подходящих задачах модель уточняет выбор. Когда пользователь продолжает ту же
-   работу, `continue_spec` проверяет идентификатор, папку и восемь файлов. Изменения
-   прогресса в плане и результатах проверки допустимы. Для пересмотра требований
-   агент передаёт в `submit_spec` полный текст и `requirements_version` из `spec_context`.
-   Продолжение сверяется с последней одобренной редакцией. При обрыве, замене или закрытии задачи разрешение
-   отзывается. Вызывать `finish_spec` только при явном завершении пользователем
-   или переходе к отдельной задаче.
-7. В новом чате `spec_context` перечисляет до 100 папок. Когда пользователь просит
-   продолжить определённую задачу, агент передаёт точное имя папки и `resume=true`
-   этому же инструменту. При нескольких подходящих вариантах сначала уточняет цель.
-   Состояние `restored` сохраняет выбор в чате до согласования через `submit_spec`.
-   В ответе `missing` перечисляет поля недостающих документов, `truncated` — пути
-   сокращённых файлов. Для длинных требований, дорожной карты, плана и проверок
-   выдаются начало и конец, для журналов — последние записи. Подробности агент
-   дочитывает через `inspect_project`. См. [D009](decisions.md#d009-продолжение-в-новом-чате).
-8. `submit_spec` создаёт недостающие журналы. Поля `project_decisions` и
-   `feature_decisions` содержат Markdown для соответствующего уровня. Если при
-   миграции из шести документов причины неизвестны, создаётся только заголовок.
-   В существующие журналы агент добавляет согласованные записи после подтверждения.
-   Контекст, сохранение и продолжение используют один список документов.
-9. При нескольких окружениях агент указывает `environment_id`. Разрешение действует
-   в выбранном окружении и проекте. Выбор папки учитывает права записи и уже
-   существующие документы. В `spec_context` видны корень проекта `project_root`
-   и папка документов `specs_dir`. Правила выбора описаны в [D004](decisions.md#d004-папка-спеки-при-запуске-из-подкаталога).
-10. [Системный скилл independent-review](../../codex-rs/skills/src/assets/samples/independent-review/SKILL.md)
-    и [штатный промпт ревью](../../codex-rs/prompts/src/review_request.rs) используют
-    [общие критерии](../../codex-rs/skills/src/assets/samples/independent-review/references/review.md).
-    Скилл входит в сборку. В интерактивном CLI ревью автоматически получает активную спеку.
-    Ядро ограничивает права ревьюера на каждом исполнителе до чтения. Если это невозможно,
-    возвращает `review incomplete` с причиной и пропускает сохранение черновика.
-    При её отсутствии ревьюер описывает поведение по коду, а харнесс сохраняет
-    новый `requirements.md` для просмотра. Подробности в [D008](decisions.md#d008-спека-для-ревью).
+1. The [template](../../codex-rs/collaboration-mode-templates/templates/spec.md)
+   describes how to maintain the documents. The [lplan rules](../../codex-rs/collaboration-mode-templates/templates/lplan.md)
+   tie deferred questions to the steps that depend on them. New requirements go
+   through `submit_spec`. Before implementing a component, the agent records
+   the reasons for decisions and updates the plan and criteria. After implementation,
+   it records the outcome and the next step. Start with `spec_context`. If there
+   is no suitable spec, prepare a draft.
+2. The [handler](../../codex-rs/core/src/tools/handlers/spec_workflow.rs) uses
+   the standard blocking question with a separate response ID. `submit_spec`
+   prepares the title, work items, path, list of new files and, for revisions,
+   an excerpt of the requirements diff. The [terminal dialog](../../codex-rs/tui/src/bottom_pane/request_user_input/mod.rs)
+   styles these lines before wrapping and retains standard navigation. The default
+   option is “Clarify”. Approval with a note requires discussion. This required
+   no protocol changes.
+3. The [registry](../../codex-rs/core/src/tools/registry.rs) checks permission
+   before running the handler. Until approval, the agent can read through
+   `inspect_project`, `inspect_repository`, `spec_context` and `view_image`, ask
+   questions, message the user and plan. Environment information, waiting for
+   readiness and tool discovery are also available in Plan. Each discovered tool
+   undergoes a separate check when called. Reject early writes without a menu.
+   Redirect resubmissions of an approved spec to `continue_spec`.
+   See [D010](decisions.md#d010-one-approval-per-task).
+4. After approval, core verifies the original content. The executor creates
+   each missing document only if the file is absent. It prepares the full
+   revision in a temporary file in the same directory. Before atomically replacing
+   an existing document, it checks the open file against the original version.
+   Core rereads the full set before enabling edits. On failure, it retains the
+   draft for a retry. The model updates the other existing documents.
+5. [Task memory](../../codex-rs/core/src/tools/handlers/spec_memory.rs) keeps
+   state in the current chat. The proposed revision and feedback are available
+   before approval. Choosing “Clarify” keeps the draft in memory until the next
+   message. To read the rest of a long field listed in `active_task.truncated_fields`,
+   call `spec_context` with `draft_field` and the previous `next_offset` as the byte
+   `offset`. Viewing another environment preserves the task and hides its draft.
+   Approval is tied to the environment, project root, directory and requirements
+   text. A new approval replaces the previous permission.
+6. When work resumes, `spec_context` reads the state and documents. If several
+   tasks match, the model asks which one to use. When the user continues the same
+   task, `continue_spec` verifies the ID, directory and eight files. Progress updates
+   in the plan and validation results are allowed. To revise requirements, the
+   agent submits the full text and the `requirements_version` from `spec_context`
+   to `submit_spec`. Continuation checks use the latest approved revision.
+   Interrupting, replacing or closing a task revokes permission. Call `finish_spec`
+   only when the user explicitly ends the task or moves to a separate one.
+7. In a new chat, `spec_context` lists up to 100 directories. When the user asks
+   to resume a specific task, the agent passes the exact directory name and
+   `resume=true` to the same tool. If several tasks match, clarify the target
+   first. The `restored` state keeps the selection in the chat until approval
+   through `submit_spec`. In the response, `missing` lists fields for absent
+   documents and `truncated` lists paths to shortened files. For long requirements,
+   roadmaps, plans and validation documents, show the beginning and the end.
+   For logs, show the latest entries. The agent reads further details through
+   `inspect_project`. See [D009](decisions.md#d009-continuing-in-a-new-chat).
+8. `submit_spec` creates missing logs. The `project_decisions` and `feature_decisions`
+   fields contain Markdown for their respective levels. When migrating from six
+   documents, create only a heading if the rationale is unknown. The agent appends
+   agreed entries to existing logs after confirmation. Context retrieval, saving
+   and continuation use the same list of documents.
+9. When there are multiple environments, the agent specifies `environment_id`.
+   Permission applies to the selected environment and project. Directory selection
+   accounts for write access and existing documents. `spec_context` shows the
+   project root in `project_root` and the document directory in `specs_dir`.
+   See the selection rules in [D004](decisions.md#d004-spec-directory-when-starting-in-a-subdirectory).
+10. The [independent-review system skill](../../codex-rs/skills/src/assets/samples/independent-review/SKILL.md)
+    and the [built-in review prompt](../../codex-rs/prompts/src/review_request.rs)
+    use [shared criteria](../../codex-rs/skills/src/assets/samples/independent-review/references/review.md).
+    The build includes the skill. In the interactive CLI, review automatically
+    receives the active spec. Core limits the reviewer to read-only access on
+    each executor. If it cannot enforce this, it returns `review incomplete`
+    with a reason and skips saving the draft. If there is no active spec, the
+    reviewer describes behavior from the code and the harness saves a new
+    `requirements.md` for inspection. See [D008](decisions.md#d008-review-specification).
 
-Следующий шаг — проверить предложения с живой моделью на примере экспорта CSV.
-Смысл нового сообщения определяет модель. CLI проверяет принадлежность указанной
-спеки активной задаче. Оставшиеся изменения интерфейса и протокола описаны ниже.
+The next step is to test proposals with a live model using the CSV export example.
+The model interprets each new message. The CLI checks that the specified spec
+belongs to the active task. The remaining UI and protocol changes follow.
 
-Пути ниже относительно `codex-rs/`. Знаком «+» отмечены предлагаемые новые файлы.
+Paths below are relative to `codex-rs/`. A plus sign (+) marks a proposed new file.
 
-## Группа 1. Диалог и согласование
+## Group 1. Dialog and approval
 
-Использовать существующие режимы Plan и Default. В Plan уже есть вопросы и вывод
-`<proposed_plan>`. Штатный Plan требует полного плана, а Default предлагает делать
-предположения и действовать самостоятельно. Для интервью нужна отдельная инструкция,
-активная только на время задачи. Обычный ручной `/plan` сохраняет прежнюю семантику.
+Use the existing Plan and Default modes. Plan already supports questions and
+`<proposed_plan>` output. Standard Plan requires a complete plan, while Default
+encourages assumptions and autonomous action. The interview needs separate
+instructions that apply only for the duration of the task. Invoking `/plan`
+manually retains its usual behavior.
 
-| Файл | Изменение |
+| File | Change |
 | --- | --- |
-| `tui/src/chatwidget/spec_workflow.rs` (+), `tui/src/chatwidget.rs` | Хранить состояние диалога по задаче, исходный ввод, путь, редакцию черновика и ожидаемый ответ. Показывать сводку перед согласованием. |
-| `tui/src/chatwidget/input_submission.rs`, `input_flow.rs` в той же папке | Различать новый ввод, ответ, очередь и продолжение. При отмене восстановить ввод. Не отправлять задачу дважды. |
-| `core/src/tasks/review.rs`, `core/src/tools/handlers/spec_review.rs` | Сохранить исходный `ReviewTarget`, включая ветку и SHA. Передать активную спеку отдельно от цели. Без активной спеки принять черновик вместе с отчётом и сохранить его без перезаписи файлов. |
-| `tui/src/chatwidget/streaming.rs`, `turn_runtime.rs`, `plan_implementation.rs` | Переиспользовать готовый Markdown и окно подтверждения. Привязать подтверждение к конкретной версии, исключить обход через запуск в новом чате. |
-| `tui/src/app/session_lifecycle.rs`, `core/src/session/approved_plan.rs` | При переносе согласованной задачи в чистую сессию передать ссылку и редакцию. Проверить доступность файла. |
+| `tui/src/chatwidget/spec_workflow.rs` (+), `tui/src/chatwidget.rs` | Keep the task dialog state, original input, path, draft revision and pending response. Show a summary before approval. |
+| `tui/src/chatwidget/input_submission.rs`, `input_flow.rs` in the same directory | Distinguish new input, replies, queued messages and continuations. Restore input on cancellation. Prevent duplicate task submissions. |
+| `core/src/tasks/review.rs`, `core/src/tools/handlers/spec_review.rs` | Preserve the original `ReviewTarget`, including branch and SHA. Pass the active spec separately from the target. Without an active spec, accept a draft with the report and save it without overwriting files. |
+| `tui/src/chatwidget/streaming.rs`, `turn_runtime.rs`, `plan_implementation.rs` | Reuse existing Markdown and the confirmation dialog. Tie confirmation to a specific version and prevent bypasses through a new chat. |
+| `tui/src/app/session_lifecycle.rs`, `core/src/session/approved_plan.rs` | When transferring an approved task to a clean session, pass the reference and revision. Verify that the file is accessible. |
 
-## Группа 2. Правила работы модели и инструментов
+## Group 2. Model and tool behavior
 
-1. Начинать новую задачу с правами только на чтение. В этом состоянии модель может
-   ответить на вопрос, найти спеку или подготовить черновик по коду. Отклонять
-   преждевременную запись без открытия меню и повтора вызова.
-2. В Default использовать инструкцию для короткой спеки. До согласования
-   разрешить только чтение в ограниченной среде и диалог. Исключить запись через патчи,
-   произвольный shell с правами записи, внешние действия и делегирование правок.
-   Если изоляция чтения недоступна, такой инструмент не запускать.
-3. После выбора «Согласовать и начать» сохранить четыре файла функции и общие документы через
-   контролируемую операцию записи спеки. Ограничить её выбранными путями внутри проекта,
-   проверить выход через симлинки и изменение исходного файла. Затем продолжить работу
-   с обычными правами проекта. Согласование не расширяет разрешения среды.
-4. Открытые решения представить в чате как пронумерованные предложения с вариантами.
-   Дождаться ответа. Обновлять спеку перед зависимой реализацией. Не считать
-   окончание отдельного ответа модели завершением всей задачи.
+1. Start a new task with read-only access. In this state, the model can answer
+   questions, find a spec or draft one from the code. Reject premature writes
+   without opening a menu or retrying the call.
+2. In Default, use the short spec instructions. Before approval, allow only
+   sandboxed reads and conversation. Block writes through patches, arbitrary
+   shell commands with write access, external actions and delegated edits.
+   Skip any tool for which read-only isolation is unavailable.
+3. After the user selects “Approve and start”, save the four feature files
+   and the shared documents through a controlled spec write operation. Restrict
+   it to the selected paths within the project. Check for symlink escapes
+   and changes to the original file. Then continue with normal project permissions.
+   Approval does not expand environment permissions.
+4. Present open decisions in chat as numbered proposals with options. Wait for
+   an answer. Update the spec before implementing anything that depends on the
+   decision. Keep the task open across individual model responses.
 
-| Файл | Изменение |
+| File | Change |
 | --- | --- |
-| `core/src/session/spec_workflow.rs` (+), `core/src/session/turn_input.rs`, `turn_context.rs` | Вести состояние задачи в core. Проверять переходы по ID задачи и редакции. После потери состояния возвращаться к чтению, восстанавливать содержание по документам. |
-| `core/src/context/world_state/collaboration_mode.rs`, `core/src/session/world_state.rs` | Выбирать инструкцию для текущей фазы после разрешения настроек модели. Учесть переопределения из каталога, смену модели и сжатие контекста. |
-| `collaboration-mode-templates/templates/spec.md`, `collaboration-mode-templates/src/lib.rs` | Описать интервью, критерий достаточности, ведение документов и поведение после согласования. Сверить с `templates/plan.md` и `templates/default.md` этого пакета. |
-| `core/src/tools/handlers/spec_workflow.rs`, `core/src/tools/handlers/mod.rs`, `core/src/tools/spec_plan.rs` | Зарегистрировать чтение, согласование, продолжение и завершение задачи. Модель может предложить черновик, подтверждение приходит только от пользователя. |
-| `core/src/tools/registry.rs`, `core/src/tools/router.rs` | Проверять допустимость на исполнении, включая вложенные вызовы. Ограничение реализовать через разрешённые операции и профиль чтения. Скрытия инструмента из списка недостаточно. |
-| `tools/src/tool_config.rs`, `core/src/tools/handlers/request_user_input.rs` | Проверить доступность опроса в обеих фазах. Оставить текстовый вариант для Default без соответствующей функции. |
+| `core/src/session/spec_workflow.rs` (+), `core/src/session/turn_input.rs`, `turn_context.rs` | Track task state in core. Check transitions by task ID and revision. If state is lost, return to read-only access and restore context from the documents. |
+| `core/src/context/world_state/collaboration_mode.rs`, `core/src/session/world_state.rs` | Select instructions for the current phase after resolving model settings. Account for catalog overrides, model changes and context compaction. |
+| `collaboration-mode-templates/templates/spec.md`, `collaboration-mode-templates/src/lib.rs` | Describe the interview, how to tell when enough information is available, document maintenance and behavior after approval. Check against `templates/plan.md` and `templates/default.md` in this package. |
+| `core/src/tools/handlers/spec_workflow.rs`, `core/src/tools/handlers/mod.rs`, `core/src/tools/spec_plan.rs` | Register task reading, approval, continuation and completion. The model can propose a draft. Only the user can confirm it. |
+| `core/src/tools/registry.rs`, `core/src/tools/router.rs` | Enforce permissions at execution time, including nested calls. Use an allowlist of operations and a read-only profile. Hiding a tool from the list is insufficient. |
+| `tools/src/tool_config.rs`, `core/src/tools/handlers/request_user_input.rs` | Check that questions are available in both phases. Keep a plain-text fallback for Default when the feature is unavailable. |
 
-## Группа 3. Протокол и восстановление
+## Group 3. Protocol and recovery
 
-Для будущего явного выбора задачи в TUI предлагается опциональное поле `specWorkflow` в `turn/start`
-с ID задачи, действием и редакцией. Контракт `review/start` остаётся прежним.
-Активную спеку определяет core. Текст документа считать пользовательскими данными.
-Команда подтверждения из документа или ответа модели не меняет состояние.
+For future explicit task selection in the TUI, add an optional `specWorkflow`
+field to `turn/start` with the task ID, action and revision. Keep the `review/start`
+contract unchanged. Core determines the active spec. Treat document text as
+user data. Confirmation commands in a document or model response cannot
+change state.
 
-- Подготовка запросов — `tui/src/app_server_session.rs` и
+- Prepare requests in `tui/src/app_server_session.rs` and
   `tui/src/app_server_session/user_message_submission.rs`.
-- Контракты — `app-server-protocol/src/protocol/v2/turn.rs`
-  и `protocol/src/turn_input.rs`. Обновить места создания структур и схемы.
-- Обработка — `app-server/src/request_processors/turn_processor.rs`.
-  Клиенты без новых полей работают по старому контракту.
+- Define contracts in `app-server-protocol/src/protocol/v2/turn.rs`
+  and `protocol/src/turn_input.rs`. Update struct construction sites and schemas.
+- Handle requests in `app-server/src/request_processors/turn_processor.rs`.
+  Clients without the new fields continue using the old contract.
 
-## Группа 4. Хранение и проверка
+## Group 4. Storage and validation
 
-1. Поиск документов реализован в `core/src/tools/handlers/spec_memory.rs`. При
-   продолжении агент переиспользует дату и путь существующей задачи.
-2. В `core/src/tools/handlers/spec_workflow.rs` проверять набор и версии файлов перед записью.
-   При частичной записи сохранять состояние для повтора. До успешной сверки комплекта
-   держать обычные правки закрытыми.
-3. В шаблоне `spec.md` закрепить структуру из требований и синхронизацию документов.
-   Протестировать уточнение одного решения, возобновление и переход к следующей фазе.
-4. Выполнить [сценарии приёмки](validation.md) и представить результаты пользователю.
+1. Document discovery is implemented in `core/src/tools/handlers/spec_memory.rs`.
+   When resuming, the agent reuses the date and path of the existing task.
+2. In `core/src/tools/handlers/spec_workflow.rs`, check the file set and versions
+   before writing. Retain state for a retry after a partial write. Keep ordinary
+   edits blocked until the full set passes verification.
+3. In the `spec.md` template, specify the structure defined in the requirements
+   and how to keep documents in sync. Test clarification of a single decision,
+   resumption and moving to the next phase.
+4. Run the [acceptance scenarios](validation.md) and present the results to the user.
+
+## English repository defaults
+
+Apply [project D004](../decisions.md#d004-english-repository-content) to the spec template, review draft, approval labels, default log headings and initialization prompt. Keep user-supplied summaries and notes intact. Check narrow-screen formatting, option dispatch, draft creation, prompts, Unicode fixtures and document links.
+
+Completed on 1 January 2027. Updated the collaboration and initialization prompts, core spec handlers, terminal dialog and regression tests. [Verification](validation.md#english-repository-defaults) passed. Future repository drafts should follow D004.

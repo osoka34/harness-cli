@@ -1589,13 +1589,13 @@ mod tests {
     #[test]
     fn debug_view_uses_custom_binding_source() {
         let keymap =
-            keymap_with_replacement(&TuiKeymap::default(), "global", "copy", "ctrl-в").unwrap();
+            keymap_with_replacement(&TuiKeymap::default(), "global", "copy", "ctrl-δ").unwrap();
         let runtime = RuntimeKeymap::from_config(&keymap).unwrap();
         let mut view = build_keymap_debug_view(&runtime, &keymap);
 
         view.handle_key_event(KeyEvent {
             base_layout: Some(('d', KeyModifiers::CONTROL)),
-            ..KeyEvent::new(KeyCode::Char('в'), KeyModifiers::CONTROL)
+            ..KeyEvent::new(KeyCode::Char('δ'), KeyModifiers::CONTROL)
         });
 
         let rendered = render_debug(&view, /*width*/ 100);

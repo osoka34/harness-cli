@@ -1,142 +1,82 @@
-# Требования к работе по спецификации
+# Specification workflow requirements
 
-[Дорожная карта](../roadmap.md) · [План](plan.md) · [Приёмка](validation.md) · [Решения](decisions.md)
+[Roadmap](../roadmap.md) · [Plan](plan.md) · [Validation](validation.md) · [Decisions](decisions.md)
 
-## Контекст и границы
+## Context and scope
 
-Согласованные требования, причины выбора и текущие задачи должны быть доступны
-в новой сессии без старой переписки.
-Область действия — интерактивный терминал с локальным app-server. Подробности исходной
-реализации приведены в [описании стека](../tech-stack.md).
+A new session must have access to agreed requirements, decision rationale and current tasks without the previous conversation. This applies to the interactive terminal with a local app-server. The [technology overview](../tech-stack.md) describes the original implementation.
 
-## Как начинается работа
+Use the user's language in conversation and dynamic approval summaries. Default to English for repository files, system instructions, generated documents, review drafts and fixed UI labels under [project D004](../decisions.md#d004-english-repository-content). Preserve multilingual input and Unicode handling. Translate existing repository content and verify references, behavior and tests. Leave the external original, Git history and published branches intact.
 
-**На простой вопрос агент сразу отвечает. Для любых изменений нужна спека.**
-Она должна позволить следующему агенту продолжить работу без доступа к истории чата.
+## Starting work
 
-| Запрос | Первое действие | Что остаётся после работы |
+**Answer straightforward questions directly. Every change requires a specification.** The next agent must be able to continue from it without access to chat history.
+
+| Request | First action | Result |
 | --- | --- | --- |
-| «Как устроен экспорт?» | Прочитать доступный контекст и ответить без опроса. | Рабочее дерево без изменений. |
-| Ревью | Автоматически использовать активную спеку. Не показывать меню выбора. | Замечания в чате. При отсутствии активной спеки `/review` сохраняет черновик по коду. |
-| «Исправь замечание», «обнови README», «добавь экспорт» | Найти подходящую спеку или составить черновик. Согласовать задачу один раз. | Актуальная спека и согласованные изменения. |
-| «Почему падает? Если можешь, почини» | Диагностика доступна сразу. До исправления пройти согласование. | Диагноз в чате, при исправлении также обновлённая спека. |
+| “How does export work?” | Read the available context and answer without an interview. | Unchanged working tree. |
+| Review | Use the active spec automatically. Skip the selection menu. | Findings in chat. Without an active spec, `/review` saves a draft based on the code. |
+| “Fix the finding”, “update the README”, “add export” | Find a matching spec or prepare a draft. Request approval once for the task. | Current spec and approved changes. |
+| “Why does it fail? Fix it if you can.” | Diagnose immediately. Obtain approval before the fix. | Diagnosis in chat and an updated spec if a fix follows. |
 
-### Независимое ревью
+### Independent review
 
-Проверять выбранный diff по коду и согласованной спеке, если она известна. Указывать
-сценарий, последствия, приоритет и изменённые строки для каждой подтверждённой
-регрессии. Отличать старый дефект от случая, когда изменение впервые делает его
-достижимым. Если существенная часть изменений недоступна, явно сообщать о неполной
-проверке. После исправлений выводы относятся только к старому состоянию.
+Check the selected diff against the code and approved spec when available. For each confirmed regression, give the scenario, impact, priority and changed lines. Distinguish existing defects from defects the change makes reachable for the first time. Disclose incomplete coverage when significant changes cannot be inspected. After a fix, previous findings describe only the old state.
 
-Для независимой проверки использовать свежую сессию штатного `/review`.
-В чате автора явно обозначать самопроверку. Подробности в [D006](decisions.md#d006-независимое-ревью).
+Use a fresh built-in `/review` session for independent verification. Explicitly label a review in the author's conversation as a self-review. See [D006](decisions.md#d006-independent-review).
 
-В интерактивном CLI передавать ревьюеру активную спеку текущего проекта без
-истории чата и без изменения цели ревью. Если её нет, после проверки сохранить
-в `specs/YYYY-MM-DD-<компонент>/requirements.md` помеченный черновик. Описать
-назначение, текущее поведение, ограничения, проверяемые сценарии и открытые вопросы
-со ссылками на код. Не выдавать наблюдения за желаемое поведение. Показать путь
-в результате. Не менять код, не заменять существующие документы и не выдавать
-разрешение на реализацию. Согласование правок остаётся отдельным шагом.
+In the interactive CLI pass the active project spec to the reviewer without chat history and keep the review target unchanged. If no active spec exists, save a clearly labeled draft in `specs/YYYY-MM-DD-<component>/requirements.md` after review. Describe purpose, current behavior, limitations, testable scenarios and open questions with code references. Distinguish observed behavior from requested behavior. Include the path in the result. Do not edit code, replace existing documents or grant implementation access. Approval for edits remains a separate step.
 
-### Чтение проекта
+### Reading the project
 
-До согласования в чате и ручном Plan должны быть доступны состояние Git, история,
-сравнение ревизий, изменения в индексе и рабочем дереве, поиск текста. Если
-исполнитель не может обеспечить режим чтения, не запускать команду с расширенными
-правами. При нескольких окружениях указывать исполнителя. При смене проекта
-или исполнителя прежнее согласование не даёт права на запись.
+Before approval, chat and manual Plan must support Git status, history, revision comparisons, staged and unstaged diffs and text search. If the executor cannot guarantee read-only operation, do not escalate the command. Specify the executor when several environments are available. Approval for a previous project or executor does not grant write access after a switch.
 
-### Согласование правок
+### Approving changes
 
-Сначала проверить активную задачу, сохранённые спеки и решения. Если пользователь
-указал документ, прочитать его. Если подходящей спеки нет, сразу подготовить
-черновик по запросу, коду и тестам. Спрашивать только о существенных пробелах.
-Если пользователь сам попросил подождать его документ, дождаться.
+First check the active task, saved specs and decisions. Read any user-specified document. If no matching spec exists, draft one immediately from the request, code and tests. Ask only about significant gaps. Wait if the user explicitly asks to supply their own document later.
 
-Показать меню один раз перед началом новой задачи с правками и повторно при
-изменении требований. Заголовок различает «Согласование задачи» и «Изменение
-требований». Первая строка жирным шрифтом называет действие и его объект.
-Далее перечислить от одного до трёх конкретных изменений или критериев приёмки.
-После пустой строки показать папку относительно рабочего каталога, когда это
-возможно, и сгруппировать новые файлы. При пересмотре выделить добавленные
-и удалённые строки цветом, сохранив знаки `+` и `-` для монохромных терминалов.
-«Уточнить» сохраняет черновик для обсуждения. После уточнения показать новую
-редакцию. Молчание и отмена не дают разрешения на запись.
+Show a menu once before a new editing task and again when requirements change. Use “Task approval” or “Requirements change” as the heading. The bold first line names the action and target. Follow it with one to three concrete changes or acceptance criteria. After a blank line, show the directory relative to the working directory when possible and group new files. On revision, color added and removed lines while retaining `+` and `-` for monochrome terminals. “Clarify” retains the draft for discussion. After clarification, present the revised text. Silence and cancellation grant no write access.
 
-Попытку вызвать закрытый инструмент отклонить без меню и автоповтора.
-Подсказать агенту, как прочитать проект или продолжить согласованную работу.
+Reject calls to locked tools without opening a menu or retrying automatically. Tell the agent how to inspect the project or continue approved work.
 
-### Границы задачи
+### Task boundaries
 
-- Правила одинаковы для первого сообщения, стартового запроса из командной строки
-  и новой самостоятельной просьбы в старом чате. Решение привязано к задаче.
-- Ответ на вопрос, уточнение текущего требования, выбор в меню, автоматический повтор,
-  переход от согласования к коду сохраняют идентификатор задачи в живом чате.
-  Реализация следующего компонента, тесты, исправления по ревью и запрошенный
-  коммит в рамках требований не требуют повторного согласования. Отчёт о работе
-  не закрывает задачу. Закрывать её по просьбе пользователя или при смене задачи.
-  При восстановлении из файлов сохраняется папка, перед правками нужно подтвердить спеку.
-  Агент не просит заново написать спеку.
-- После завершения задачи прежнее согласование не даёт права на следующие изменения.
-  Для исправления результата можно выбрать продолжение предыдущей спеки.
-  Пользователь может явно попросить начать новую задачу в чате.
-  При неясной смене цели агент спрашивает «Это дополнение или отдельная задача?».
-  Отдельная задача получает новую спеку и своё согласование.
-- Служебные команды вроде `/status`, ручной запуск `!`, фоновые события и внутренние
-  вызовы подагентов не запускают интервью. За диалог отвечает основной агент.
+- Apply the same rules to the first message, a startup command-line request and a new independent request in an existing chat. Approval is task-specific.
+- Answering a question, clarifying the current requirement, choosing a menu option, retrying automatically and moving from approval to code all preserve the live task ID. Implementing the next component, testing, addressing review findings and making a requested commit within scope require no repeat approval. A progress report keeps the task open. Close it on user request or when switching tasks. Restoration from files retains the folder and requires approval before editing. The agent does not ask the user to rewrite the spec.
+- After a task ends, its approval cannot authorize further changes. To fix the result, the user may continue the previous spec. They may also explicitly request a new task in chat. If a change of goal is ambiguous, ask “Is this a follow-up or a separate task?” A separate task receives its own spec and approval.
+- Utility commands such as `/status`, manual `!` commands, background events and internal subagent calls do not trigger interviews. The main agent handles the dialog.
 
-## Как агент готовит предложения
+## Preparing proposals
 
-1. Сначала изучить существующие документы, оба журнала решений, код и тесты.
-   Принять уже согласованное за основу. Если всё определено, показать план
-   и перейти к согласованию или продолжению текущей задачи.
-2. Если спеки нет, восстановить известные факты и собрать короткий черновик.
-   Обсуждать только пробелы, начиная с выбора, от которого зависит остальная работа.
-   У каждого предложения есть номер, рекомендация и причина. Реальные альтернативы
-   обозначить буквами и кратко объяснить последствия.
-3. Принимать ответы обычным текстом. `2B` меняет только пункт 2. `ОК` без оговорок
-   принимает текущий раунд. При частичном ответе одной строкой перечислить принятые,
-   открытые и отложенные пункты. Сохранить номера, пересмотреть зависимые предложения.
-4. Как только понятны цель, первый компонент и проверяемый результат, показать
-   черновик новой задачи или изменённых требований и запросить подтверждение через диалог. Решения по остальным компонентам
-   уточнять перед их реализацией. Ответ в чате сам по себе не открывает запись.
-5. Если спрашивают о причине, найти решение и сослаться на путь и номер.
-   Проверить ссылки на заменившие его записи. Если обоснование неизвестно,
-   сказать об этом прямо. Не открывать согласование и не менять документы.
+1. Read existing documents, both decision logs, code and tests. Build on agreed decisions. If everything is settled, show the plan and proceed to approval or continuation.
+2. If the spec is missing, recover known facts and draft a short version. Discuss only gaps, starting with the choice that affects the most downstream work. Give each proposal a number, a recommendation and a reason. Label real alternatives with letters and briefly explain the consequences.
+3. Accept natural-language responses. `2B` changes only item 2. An unqualified `OK` accepts the current round. After a partial answer, summarize accepted, open and deferred items in one line. Keep the numbering and reassess dependent proposals.
+4. As soon as the goal, first component and testable outcome are clear, show the draft task or revised requirements and request approval through the dialog. Resolve remaining component decisions before implementing them. Chat replies alone do not enable writes.
+5. When asked why, locate the decision and cite its path and ID. Check links to superseding entries. Acknowledge unknown rationale explicitly. Do not open approval or edit documents in response to a question.
 
-### Пример обсуждения
+### Example discussion
 
-> **Пользователь** — Добавь экспорт заказов. Спеку составь сам.
+> **User** — Add order export. Draft the spec yourself.
 >
-> **Агент** — В проекте уже есть фильтры списка и постраничная выборка.
+> **Agent** — The project already supports list filters and pagination.
 >
-> **1.** Предлагаю добавить выгрузку в список заказов. Там уже видны применённые фильтры.
+> **1.** I suggest adding export to the order list, where users can see their filters.
 >
-> **2.** Предлагаю выгружать все совпадения. Пользователю не придётся объединять страницы.
-> Вариант A — только видимая страница. Вариант B — только отмеченные строки.
+> **2.** I suggest exporting all matches so users do not have to combine pages. Option A exports only the visible page. Option B exports only selected rows.
 >
-> **Пользователь** — 1 ок, 2B.
+> **User** — 1 OK, 2B.
 >
-> **Агент** — Приняты 1 и 2B. Колонки отложены до формирования файла.
+> **Agent** — Accepted 1 and 2B. Column selection is deferred until file generation.
 >
-> Черновик для согласования — экспорт CSV из списка заказов. Сначала реализуем
-> выборку отмеченных строк. При трёх отмеченных заказах в файле ровно три заказа.
+> The draft covers CSV export from the order list. First implement selection of checked rows. With three orders selected, the file must contain exactly three orders.
 
-## Жизненный цикл спеки для изменений
+## Lifecycle of a change specification
 
-До согласования черновик реализации живёт в состоянии задачи. Отдельное исключение
-для описания текущего поведения при ревью закреплено в [D008](decisions.md#d008-спека-для-ревью).
-Разрешены обсуждение и изучение проекта
-без изменений. Агент показывает путь будущей папки и действия «Согласовать и начать»,
-«Уточнить» и «Отменить». Согласование относится к показанной редакции конкретной задачи.
-Правка черновика делает старое подтверждение недействительным.
+Before approval, the implementation draft lives in task state. [D008](decisions.md#d008-review-specification) describes the exception for documenting current behavior during review. Discussion and read-only inspection are available. The agent shows the proposed folder path and the actions “Approve and start”, “Clarify” and “Cancel”. Approval applies to the displayed revision of that task. Editing the draft invalidates previous confirmation.
 
-## Формат документов, которые создаёт агент
+## Agent-generated documents
 
-Общие документы описывают проект целиком. Каждая самостоятельная функция получает
-свою папку. Ниже показан пример для экспорта заказов.
+Shared documents describe the entire project. Give each independent feature its own directory. An order export feature would use this structure.
 
 ```text
 specs/
@@ -151,89 +91,56 @@ specs/
     └── validation.md
 ```
 
-| Документ проекта | Что в нём поддерживать |
+| Project document | Information to maintain |
 | --- | --- |
-| `mission.md` | Для кого продукт, какую проблему решает, ожидаемый результат и границы. |
-| `tech-stack.md` | Реальные технологии и связи компонентов, точки входа, ограничения, соглашения и способы проверки. |
-| `roadmap.md` | Небольшие фазы работы, их порядок и состояние, ссылки на спеки, следующий шаг. |
-| `decisions.md` | Общепроектные решения, причины, альтернативы и ссылки на пересмотр. |
+| `mission.md` | Audience, problem, expected outcome and boundaries. |
+| `tech-stack.md` | Actual technologies and component relationships, entry points, constraints, conventions and verification methods. |
+| `roadmap.md` | Small phases in order, current status, links to specs and the next step. |
+| `decisions.md` | Project-wide decisions, reasons, alternatives and links to revisions. |
 
-Сначала прочитать эти четыре документа, связанные спеки и соответствующий код. Если
-документов нет, использовать имеющиеся README, список задач, код и тесты. Подготовить
-краткую версию общих документов по фактам, указать неизвестное. Не заставлять
-пользователя описывать весь проект. Если проект уже ведёт аналогичные документы,
-согласовать их использование и избежать дублирования.
+First read these four documents, related specs and relevant code. If documents are missing, use the existing README, task list, code and tests. Prepare a short factual version of the shared documents and mark unknowns. Avoid asking the user to describe the entire project. If equivalent documents already exist, agree on their use and avoid duplication.
 
-Путь новой функции — `specs/YYYY-MM-DD-feature-name/`. Взять локальную дату создания
-и короткое имя в kebab-case. При продолжении сохранять исходную папку, даже в другой
-день. При совпадении имён разных задач предложить уточнённое имя. Присланный документ
-служит источником требований. Не заменять его без явного выбора пользователя.
+Use `specs/YYYY-MM-DD-feature-name/` with the local creation date and a short kebab-case name. Keep the original folder when continuing on another day. If separate tasks have the same name, suggest a more specific name. A supplied document is a requirements source. Replace it only when the user explicitly chooses to do so.
 
-При запуске из подпапки показывать фактический путь до согласования. Если создать
-общую папку в корне нельзя и её ещё нет, разрешено использовать `specs/` в текущем
-каталоге по [D004](decisions.md#d004-папка-спеки-при-запуске-из-подкаталога).
-Существующие общие документы сохраняют приоритет.
+When starting in a subdirectory, show the actual path before approval. If the root has no shared directory and cannot be written, use `specs/` in the current directory per [D004](decisions.md#d004-spec-directory-when-starting-in-a-subdirectory). Existing shared documents take precedence.
 
-### Журналы решений
+### Decision logs
 
-Общие решения хранятся в `specs/decisions.md`. Решения конкретной задачи хранятся
-в её `decisions.md`. Для ссылки нужен путь и постоянный локальный номер вроде D001.
-Записывать дату, статус, автора выбора, контекст, решение, обоснование, рассмотренные
-альтернативы и причины отказа. По необходимости указать условия пересмотра.
-Не дублировать запись на двух уровнях. При пересмотре пометить прошлую запись как
-заменённую и связать обе записи ссылками.
+Store shared decisions in `specs/decisions.md` and task-specific decisions in the feature's `decisions.md`. Cite the path and a permanent local ID such as D001. Include date, status, decision maker, context, choice, rationale, alternatives considered and reasons for rejection. Add revisit conditions when relevant. Record each choice at one level only. When superseding a decision, mark the old entry as superseded and link both entries.
 
-### Пример короткой спеки после согласования
+### Example of a short approved spec
 
-**`requirements.md` — требования и контекст**
+**`requirements.md` — requirements and context**
 
-- Сейчас список применяет фильтры и показывает заказы постранично.
-- Нужна выгрузка отмеченных заказов в CSV из списка. Карточка остаётся без изменений.
-- Выбор пользователя — отмеченные строки, см. D001 в журнале задачи.
-- Открытый вопрос — какие колонки включать? Решить перед группой 2.
+- The list currently applies filters and displays orders in pages.
+- Export checked orders from the list to CSV. Leave the order detail view unchanged.
+- The user chose checked rows. See D001 in the task log.
+- Which columns should the file include? Resolve before group 2.
 
-**`plan.md` — пронумерованные группы задач**
+**`plan.md` — numbered task groups**
 
-1. Выборка. Получить идентификаторы отмеченных заказов.
-2. Формирование CSV. Согласовать колонки, реализовать выгрузку и добавить действие в список.
-3. Проверка. Сопоставить строки CSV с отмеченными заказами.
+1. Selection. Retrieve checked order IDs.
+2. CSV generation. Agree on columns, implement export and add the action to the list.
+3. Verification. Match CSV rows against checked orders.
 
-**`decisions.md` — пример записи D001**
+**`decisions.md` — sample entry D001**
 
-Пользователь выбрал выгрузку отмеченных строк. Обсуждались также вся выборка
-и текущая страница. Пользователь не пояснил причину предпочтения.
+The user chose to export checked rows. Alternatives included all matches and the current page. The user did not state a reason for the preference.
 
-**`validation.md` — как проверить результат**
+**`validation.md` — verifying results**
 
-- [ ] При трёх отмеченных заказах в CSV ровно три уникальных заказа.
-- [ ] Неотмеченный заказ отсутствует в файле.
-- [ ] Заголовки и порядок столбцов совпадают с решением из требований.
-      До выбора колонок эта проверка заблокирована.
+- [ ] Three checked orders produce exactly three unique orders in the CSV.
+- [ ] The file excludes unchecked orders.
+- [ ] Headers and column order match the requirements decision. This check is blocked until column selection.
 
-### Синхронизация и продолжение
+### Synchronization and continuation
 
-1. Показать одну короткую сводку по документам задачи. Одного согласования
-   достаточно для всей показанной редакции. После него записать комплект и обновить
-   дорожную карту. При первом запуске сохранить и недостающие общие документы.
-2. Перед очередной группой уточнить существенные решения. Зафиксировать причины в нужном журнале,
-   перенести актуальное требование в `requirements.md`, изменить зависимые шаги в `plan.md` и проверки в `validation.md`.
-   Например, выбор колонок задаёт список полей, шаг формирования CSV и ожидаемый заголовок.
-   Затем реализовать эту группу. Соглашения проекта применять самостоятельно.
-3. Если меняется цель, границы или согласованное поведение, показать разницу и согласовать
-   её. Повторять всё интервью не нужно. Если код и документы расходятся, явно указать, что
-   работает сейчас и что только запланировано.
-4. После группы отметить в плане выполненное, блокеры и ближайший шаг. Записать в
-   `validation.md` результаты с доказательствами. Дать пользователю проверить поведение.
-   Исправления по итогам проверки вносить одновременно в документы и реализацию.
-5. При завершении обновить `roadmap.md`, пересмотреть следующую фазу и затронутые общие
-   правила. Оставить ссылки на документы. Новая сессия восстанавливает контекст по ним.
-   Существующий файл сам по себе не даёт разрешения на правки.
+1. Show one short summary of the task documents. A single approval covers the entire displayed revision. Save the document set and update the roadmap after approval. On first use, save missing shared documents as well.
+2. Before each group, resolve significant decisions. Record reasons in the appropriate log, update the current requirement in `requirements.md`, dependent steps in `plan.md` and checks in `validation.md`. For example, column selection determines the field list, CSV generation step and expected header. Then implement the group. Apply project conventions independently.
+3. If the goal, scope or agreed behavior changes, show the difference and obtain approval without repeating the full interview. If code and documentation disagree, state what currently works and what remains planned.
+4. After each group, update the plan with completed work, blockers and next steps. Record evidence and results in `validation.md`. Give the user a chance to verify behavior. Update documentation and implementation together when fixing findings.
+5. On completion, update `roadmap.md`, review the next phase and any affected shared rules. Link the documents so a new session can recover context. Existing files alone never grant permission to edit.
 
-Если файл изменился извне, перечитать его и сохранить ручные правки. При конфликте запросить
-решение. При ошибке записи сохранить черновик и предложить повтор или другой путь.
-До успешного сохранения не начинать зависимые правки. В конце дать ссылку на спеку,
-отметить только проверенные критерии и перечислить оставшиеся вопросы. Автокоммита нет.
+If a file changes externally, reread it and retain manual edits. Ask for a decision when changes conflict. If writing fails, keep the draft and offer to retry or choose another path. Wait for successful saving before dependent edits. At the end, link the spec, mark only verified criteria and list open questions. Never commit automatically.
 
-Создание нового документа не должно затирать файл, появившийся во время записи.
-При пересмотре требований сохранять именно согласованную редакцию. Продолжение
-этой редакции в живом чате не требует второго подтверждения. См. [D005](decisions.md#d005-пересмотр-требований-и-защита-ручных-изменений).
+When creating a document, do not overwrite a file that appeared during the write. When revising requirements, save exactly the approved revision. Continuing that revision in the live chat needs no second approval. See [D005](decisions.md#d005-revising-requirements-and-protecting-manual-edits).
