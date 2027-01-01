@@ -13,10 +13,11 @@ codex-state.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 serde_yaml.workspace = true
+sha2.workspace = true
 sqlx.workspace = true
 sqlx-macros.workspace = true
+tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 
 [dev-dependencies]
 codex-utils-absolute-path.workspace = true
-tempfile.workspace = true

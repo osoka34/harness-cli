@@ -101,6 +101,15 @@ impl Graph {
     }
 
     pub fn start(&mut self, id: &str, slots: u64) -> Result<()> {
+        self.start_with_pending(id, slots, &[])
+    }
+
+    pub(crate) fn start_with_pending(
+        &mut self,
+        id: &str,
+        slots: u64,
+        pending: &[String],
+    ) -> Result<()> {
         let task = self.tasks.get(id).context("unknown task")?;
         match (task.phase, task.state) {
             (Phase::Ready, RunState::Queued) => {}
@@ -109,7 +118,11 @@ impl Graph {
             _ => bail!("task cannot resume"),
         }
         let mut available = slots;
-        for other in self.tasks.values().filter(|t| t.state == RunState::Active) {
+        for other in self
+            .tasks
+            .values()
+            .filter(|t| t.state == RunState::Active || pending.contains(&t.spec.id))
+        {
             available = available.saturating_sub(1);
             ensure!(
                 !overlap(&task.spec.write_paths, &other.spec.write_paths),
@@ -129,9 +142,34 @@ impl Graph {
     }
 
     pub fn advance(&mut self, id: &str, step: Step) -> Result<()> {
+        self.advance_to_revision(id, step, None)
+    }
+
+    pub(crate) fn advance_to_revision(
+        &mut self,
+        id: &str,
+        step: Step,
+        revision: Option<&str>,
+    ) -> Result<()> {
         let task = self.tasks.get_mut(id).context("unknown task")?;
         ensure!(task.state == RunState::Active, "task is not active");
-        task.phase = match (task.phase, step) {
+        task.phase = Self::next_phase(task.phase, &step)?;
+        if task.phase == Phase::Merged {
+            if let Some(revision) = revision {
+                self.head = revision.into();
+            } else {
+                // Use the writer's current base, including concurrent integrations.
+                self.head.push('+');
+                self.head.push_str(id);
+            }
+            task.state = RunState::Finished;
+            self.release_dependents();
+        }
+        Ok(())
+    }
+
+    pub(crate) fn next_phase(phase: Phase, step: &Step) -> Result<Phase> {
+        Ok(match (phase, step) {
             (Phase::Provisioning, Step::Pass) => Phase::TestDesign,
             (Phase::TestDesign | Phase::Rework, Step::Pass) => Phase::Implementing,
             (Phase::Implementing, Step::Pass) => Phase::Reviewing,
@@ -139,19 +177,9 @@ impl Graph {
             (Phase::Reviewing, Step::Pass) => Phase::Verifying,
             (Phase::Verifying, Step::Pass) => Phase::Accepted,
             (Phase::Accepted, Step::Pass) => Phase::Integrating,
-            (Phase::Integrating, Step::Merge) => {
-                // Use the writer's current base, including concurrent integrations.
-                self.head.push('+');
-                self.head.push_str(id);
-                task.state = RunState::Finished;
-                Phase::Merged
-            }
-            _ => bail!("invalid transition from {:?}", task.phase),
-        };
-        if task.phase == Phase::Merged {
-            self.release_dependents();
-        }
-        Ok(())
+            (Phase::Integrating, Step::Merge) => Phase::Merged,
+            _ => bail!("invalid transition from {phase:?}"),
+        })
     }
 
     fn release_dependents(&mut self) {

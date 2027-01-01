@@ -46,7 +46,7 @@ This phase can be implemented independently of the first.
 - [x] Save the [author's v1.0 specification](2027-01-01-codex-harness/codex-harness.md) and map eight groups of requirements to stages and acceptance criteria.
 - [x] Stage 0. Check the standard CLI, prepare a sample and record available metrics and gaps in the [report](2027-01-01-codex-harness/baseline.md).
 - [x] Stage 1. Test the [controller](../codex-rs/harness/src/lib.rs), budgets and deadlines with a test executor. See [results](2027-01-01-codex-harness/validation.md#v1-simulation-regressions).
-- [ ] Stage 2. Test snapshot persistence and recovery with a mock executor.
+- [x] Stage 2. Verify Git checkpoints, recovery and operation reconciliation with a mock executor. See [V4 and V6 results](2027-01-01-codex-harness/validation.md#stage-2-recovery-checks).
 - [ ] Stages 3–4. Confirm isolation and rejection of disallowed actions before autonomous execution.
 - [ ] Stage 5. Take one task through local integration, then run the graph of A, B and C with interruptions.
 - [ ] Stage 6. Compare two execution methods, calculate KPIs from the log and connect exports and dashboards.
@@ -56,8 +56,8 @@ This phase can be implemented independently of the first.
 
 Stage 0 is complete. The standard build passed and the Docker API is available
 through OrbStack. A baseline run with agents on the original revision is planned
-before comparison with the pilot. Work paused after stage 1. The next step is
-to test interruptions and recovery in stage 2.
+before comparison with the pilot. Stages 1 and 2 passed in simulation.
+Stage 3 starts with checking backend B for isolation and safe disconnection.
 
 ## After each phase
 

@@ -2,7 +2,7 @@
 
 [Specification v1.0](codex-harness.md) · [Scope](requirements.md) · [Validation](validation.md) · [Decisions](decisions.md) · [Roadmap](../roadmap.md)
 
-**Status on 1 January 2027.** Stage 0 met the criteria in Appendix B. Stage 1 is complete with a test backend. Stages 2–7 have not started.
+**Status on 1 January 2027.** Stage 0 met the criteria in Appendix B. Stages 1 and 2 passed with a test backend. Stages 3–7 have not started.
 The fork's starting revision on `main` was `d30bd3268722668e20a6c3257fb2eacfd5cbe697`.
 Under D008, we verified the fork map and the reproducibility of the [A/B/C sample](baseline_fixture.py). The [report](baseline.md) records build conditions, results and gaps. The standard CLI built successfully and 50 selected tests passed on the reference build. On retry, the Docker server responded through OrbStack. Measuring KPIs requires a separate series of agent tasks. Independent review and rechecking of the fixes are complete. [PR #1](https://github.com/osoka34/harness-cli/pull/1) merged into `main`, establishing `c994e19fc7f3f23720ca2e8da2eba9a5a26da6d0` as the base for stage 1.
 
@@ -49,7 +49,7 @@ At each stage, capture the required behavior in a test first, then implement the
 
 - [x] **0. Audit and baseline.** Update the map below at the starting SHA. Check the standard CLI, prompts, authentication, manual Plan mode, approval, review and chat resumption. Record tasks, initial trees, criteria, model, resources, seed, cache state and formulas. Obtain baseline values or identify gaps and plan a baseline run. Prepare [V0](validation.md#v0).
 - [x] **1. Controller.** Build a minimal single-task loop in Rust/Tokio with a test backend and controlled clock. Add SQLite with migrations, a single writer, a bounded queue and a transaction covering state, event and outbox. Check the DAG, transition versions, deduplication, competing reservations and deadlines. For KPIs, test only formulas on synthetic events per Appendix B. Check the [profile](codex-harness.md#appendix-a-default-profile) against the validator.
-- [ ] **2. Persistence and recovery.** Connect technical and semantic snapshots to Git and artifacts. Restore the Main Agent and a worker with their cursors. Reconcile unfinished operations before scheduling. Proceed once V4 and V6 interruption tests pass with a test backend and temporary Git repository.
+- [x] **2. Persistence and recovery.** Connect technical and semantic snapshots to Git and artifacts. Restore the Main Agent and a worker with their cursors. Reconcile unfinished operations before scheduling. [V4 and V6 interruption tests](validation.md#stage-2-recovery-checks) passed with a test backend and temporary Git repository.
 - [ ] **3. Isolation.** Check B first. If it requires substantial rework, document the gap and implement A first. Pin client, executor and image versions. Check all backend operations, limits, two workspaces and permission handoff. Verify that disconnection never triggers local execution and that a clean slot remains available when the pool is full.
 - [ ] **4. Permissions.** Implement the intersection of restrictions and role-based access from § 3, denial handling, requests showing changes to permissions, revocation and expiration. Pass the V2 and V3 negative tests on the chosen backend before any real autonomous workload. Block startup if a required restriction is unavailable.
 - [ ] **5. Full cycle.** Connect all three roles, the Main Agent operations from § 1.3, independent RED, test versioning, candidate verification, stop policy and integration queue. Complete one task first. Then run an independent pair, stop one worker and check dependent task C in the [end-to-end run](validation.md#end-to-end-run). Confirm the final local SHA and verify that the user's working copy remains unchanged.
@@ -94,4 +94,19 @@ Possible launch methods and numeric settings remain open. The MOEX L3 converter 
 2. Update prompts, UI labels, tests and references together. Keep chat and dynamic approval summaries in the user's language.
 3. Check repository text, anchors, configuration samples and affected tests. Stage 2 stays on hold.
 
-Completed on 1 January 2027. The translated specification and test profile passed the [repository language checks](validation.md#repository-language-checks). Stage 2 remains pending.
+Completed on 1 January 2027. The translated specification and test profile passed the [repository language checks](validation.md#repository-language-checks). Stage 2 follows in a separate iteration.
+
+## Stage 2 implementation
+
+Base `5b8577e82f3884b8c8e5f8ef5517ba34b8340b3a` includes [PR #3](https://github.com/osoka34/harness-cli/pull/3). Follow [D012](decisions.md#d012-stage-2-recovery-boundary) and the [failure matrix](validation.md#stage-2-recovery-checks). Start each component with tests.
+
+1. [Archive](../../codex-rs/harness/src/archive.rs) prepares and verifies restricted Git snapshots and evidence. It restores to a new directory and removes orphaned refs and artifacts.
+2. [Checkpoint storage](../../codex-rs/harness/src/checkpoint.rs) publishes Main Agent and worker checkpoints transactionally with semantic state, technical facts and cursors. The [checkpoint migration](../../codex-rs/harness/migrations/0002_checkpoints.sql) retains older generations.
+3. [Operations](../../codex-rs/harness/src/operations.rs) reconcile durable intents against mock runner observations and conditional Git effects. The [runtime migration](../../codex-rs/harness/migrations/0003_runtime.sql) preserves the storage identity and approval cutoff.
+4. [Recovery](../../codex-rs/harness/src/recovery.rs) handles startup, deadline and lifecycle triggers. The [failure policy](../../codex-rs/harness/src/failure.rs) derives retry limits from committed events. Independent reviews and regression checks are complete under [D013](decisions.md#d013-recovery-after-partial-writes).
+
+Stage 2 stops here. The next iteration evaluates the isolation guarantees of backend B before connecting any autonomous workload.
+
+### Stage 2 handoff
+
+Check the stage 2 changes and commit them in English under [project D003](../decisions.md#d003-commit-message-language). Push `feat/codex-harness-stage-2` and open a PR against `osoka34/harness-cli:main`. Verify the head revision and changed paths before sharing the link. The user handles the merge.

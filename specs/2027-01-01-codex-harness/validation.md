@@ -134,3 +134,30 @@ Independent review identified several regression cases. Two integrations from a 
 Verify English repository content, English fixed labels, user-language chat and approval summaries, valid links, equivalent test fixtures and intact Appendix A settings. Recheck all affected tests. Record any unavailable checks separately.
 
 On 1 January 2027 the external source matched the original SHA-256 digest `703f4b3ac3ee1f68cbc908e3fe0baa88713b0f6adcc7c817d0cef47abef7946b`. The English copy retained all 38 headings, 85 table lines, nine checklist items and the original URLs. Appendix A YAML was byte-for-byte identical. Independent review found no change in meaning. All three harness profile tests passed. See the [workflow validation](../2026-12-15-spec-workflow/validation.md#english-repository-defaults) for the other checks and their limits.
+
+## Stage 2 recovery checks
+
+For the [stage 2 handoff](plan.md#stage-2-handoff), compare the published head and changed files with the local commit. Confirm the PR is open and targets `main`.
+
+Run V4 and V6 in temporary directories using a dedicated SQLite database, controlled clock and mock runner. Compare task stamps, log sequences, cursor, operation IDs, reservations and usage before and after each interruption.
+
+- Interrupt before dispatch, after a result, during review and on both sides of a conditional ref update. Check that live work stays single, unknown irreversible work pauses, review stays open and stale owners and attempts cannot act.
+- Interrupt publication after preparing Git. Damage the latest generation and inspect fallback for both owners, missing evidence and stale semantic claims. Verify restored file bytes and deletions, excluded files, surviving divergent changes, HEAD and index.
+- Check time, compaction, operation and role boundaries, including 15/45/55/60 minutes, earlier limits, expiry and restart. Exercise the failure classifications in section 4.3.
+- Run the harness tests, formatting and lint checks, verify the migration against stage 1 and request independent review. Keep real processes, Docker, credentials and live model checks for subsequent stages.
+
+**1 January 2027 · PASSED in simulation.** The working tree on `feat/codex-harness-stage-2` uses base `5b8577e82f3884b8c8e5f8ef5517ba34b8340b3a`. Run the following from `codex-rs/` on a machine with local Git and the locked dependencies.
+
+| Command | Result |
+| --- | --- |
+| `cargo test --locked --offline -p codex-harness` | 55 tests passed, including the original 24. Five consecutive runs of the preceding 54-test suite also passed before the final silent-run cutoff test was added. |
+| `cargo test --locked --offline -p codex-state --lib` | 250 tests passed. |
+| `cargo clippy --locked --offline --all-targets -p codex-harness --no-deps -- -D warnings` | Passed. |
+| `cargo fmt --check -p codex-harness` | Passed. Stable rustfmt warned that import grouping requires nightly. |
+
+- [Operation tests](../../codex-rs/harness/src/operation_tests.rs) interrupted dispatch, lost the reply after launch, recovered a single charge, kept interrupted review open and rejected a stale attempt. A missing irreversible run retained its reservation and workspace. A confirmed late effect allowed safe verification only. The disposable integration ref changed once. A conflicting tip led to rework and rechecking against the observed base.
+- [Archive tests](../../codex-rs/harness/src/archive_tests.rs) checked added, changed, removed, excluded and divergent files, the user index and HEAD, missing blobs and ownership races. [Checkpoint tests](../../codex-rs/harness/src/checkpoint_tests.rs) terminated a child process with exit 73 between Git preparation and SQLite publication for both owners. The previous checkpoint remained readable. A failed pointer update rolled back publication. Corrupt evidence and malformed SQLite text triggered fallback. Upgrading schema 1 preserved a ten-token reservation and the acknowledged cursor. Settlement charged six tokens once.
+- [Runtime tests](../../codex-rs/harness/src/recovery_tests.rs) exercised the active interval at 15 minutes, compaction, role changes, the warning at 45, handoff at 55, termination at 60 and earlier expiry. Mock runner probes distinguished missing heartbeats, output and progress. Cases covered truncated and invalid calls, context overflow, 429 and server errors, timeout, lost RPC replies, OOM and reviewer loss. A forced checkpoint failure after a rate-limited result preserved the retry window across restart.
+- The original tests passed before implementation. New tests first failed without the recovery modules. Independent reviewers identified unsafe cleanup, divergence, clock-triggered settlement, malformed metadata, irreversible replay, conflict recovery and retry timing cases. Regression tests reproduced failures before fixes. Reviewers rechecked the fixes under [D013](decisions.md#d013-recovery-after-partial-writes). Explicit unlocking before shutdown acknowledgement resolved intermittent lock contention in parallel tests.
+
+**Limits.** Tests use controller-owned disposable repositories containing ordinary files. Symlinks and submodules are unsupported. The archive uses path filtering and sanitized test evidence. Keep real secrets outside these fixtures. Restore writes a fresh directory. Published generations remain available, and Git handles pruning after orphan refs are removed. A surviving mock runner models independent evidence. Losing that evidence can pause a task. The clock, model responses, process cancellation and container loss are simulated. No live CLI integration, workload, Docker or model call was exercised here. Bazel and Bazelisk were unavailable.
