@@ -40,9 +40,23 @@ pub(super) struct Tree {
     key: String,
     base: String,
     paths: Vec<String>,
+    pub(super) read_roots: Option<Vec<String>>,
     candidate: Option<String>,
     checkout_pending: bool,
     cleanup: Cleanup,
+}
+
+// Even with global configuration disabled, a tracked .gitattributes file
+// could select a locally configured program during checkout or status.
+fn check_filters(repo: &Archive) -> Result<()> {
+    let keys = repo.git(&["config", "--includes", "--name-only", "--list"])?;
+    ensure!(
+        !keys
+            .lines()
+            .any(|key| key.starts_with("filter.") || key.starts_with("includeif.")),
+        "unsupported local Git filters or conditional includes"
+    );
+    Ok(())
 }
 
 impl Tree {
@@ -69,6 +83,7 @@ impl Tree {
             main.git(&["rev-parse", "--verify", &format!("{base}^{{commit}}")])? == base,
             "invalid base"
         );
+        check_filters(&main)?;
         main.entries(base)?;
         let key = format!("{milestone}/{task}-{attempt}");
         ensure!(
@@ -103,6 +118,7 @@ impl Tree {
             key,
             base: base.into(),
             paths: paths.to_vec(),
+            read_roots: None,
             candidate: None,
             checkout_pending: false,
             cleanup: Cleanup::Active,
@@ -127,6 +143,7 @@ impl Tree {
                 && self.checkout.head()? == *self.candidate.as_ref().unwrap_or(&self.base),
             "worktree ownership changed"
         );
+        check_filters(&self.checkout)?;
         if let Some(sha) = self.candidate.as_ref() {
             // A symbolic alias of the task branch would break upon cleanup.
             let reference = format!("refs/harness/candidates/{}", self.key);
@@ -160,6 +177,43 @@ impl Tree {
         Ok(())
     }
 
+    fn visible(&self, name: &str) -> bool {
+        !excluded(name)
+            && self.read_roots.as_ref().is_none_or(|roots| {
+                crate::policy::valid_path(name)
+                    && roots.iter().any(|root| Path::new(name).starts_with(root))
+            })
+    }
+
+    /// Build a disposable test input from frozen bytes. Never extract a tar
+    /// onto the host or publish a candidate merely to run a check.
+    pub(super) fn preview(&self, tar: &Path) -> Result<tempfile::TempDir> {
+        self.verify()?;
+        let scratch = tempfile::tempdir_in(&self.home)?;
+        let files = self.read_snapshot(tar, scratch.path())?;
+        ensure!(!files.is_empty(), "empty test input");
+        let preview = tempfile::tempdir_in(&self.home)?;
+        for (name, meta) in files {
+            let path = preview.path().join(name);
+            fs::create_dir_all(path.parent().context("missing parent")?)?;
+            let (mode, hash) = meta.split_once(" blob ").context("invalid blob")?;
+            fs::File::create_new(&path)?;
+            fs::copy(scratch.path().join(hash), &path)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = if mode == "100755" { 0o555 } else { 0o444 };
+                fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
+            }
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(preview.path(), fs::Permissions::from_mode(0o755))?;
+        }
+        Ok(preview)
+    }
+
     pub(super) fn export(&self, revision: &str) -> Result<tempfile::TempDir> {
         self.verify()?;
         ensure!(
@@ -167,7 +221,7 @@ impl Tree {
             "unknown revision"
         );
         let mut files = self.main.entries(revision)?;
-        files.retain(|name, _| !excluded(name));
+        files.retain(|name, _| self.visible(name));
         ensure!(!files.is_empty(), "no source files to export");
         let dir = tempfile::tempdir_in(&self.home)?;
         for (name, meta) in files {
@@ -216,7 +270,7 @@ impl Tree {
         ensure!(!files.is_empty(), "workspace snapshot has no source files");
         // Files withheld from the worker are preserved, never treated as deletions.
         for (name, meta) in &original {
-            if excluded(name) {
+            if !self.visible(name) {
                 files.insert(name.clone(), meta.clone());
             }
         }
@@ -341,6 +395,7 @@ impl Tree {
                 kind.is_file() && entry.link_name_bytes().is_none(),
                 "unsupported archive member"
             );
+            ensure!(self.visible(name), "outside approved read scope");
             let mode = if entry.header().mode()? & 0o111 != 0 {
                 "100755"
             } else {

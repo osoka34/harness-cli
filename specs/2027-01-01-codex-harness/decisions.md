@@ -125,3 +125,17 @@ The user wants small containers with the tools needed for the task. The previous
 1 January 2027 · Accepted for planning · User decision on timing, agent proposal for the design
 
 The user deferred project environments to stage 4. Keep the compact base from [D017](#d017-compact-executor-image) and start with separate Rust and Python profiles. A universal image would carry unused tools into every task. Installing tools per worker would repeat downloads and make clean verification harder to reproduce. Share pinned tools and immutable dependencies per profile while isolating writable outputs. Handle profile selection alongside permissions because repository files cannot authorize new tools or mounts. Revisit Node.js and custom profiles when a workload needs them.
+
+## D019. Stage 4 approval boundary
+
+1 January 2027 · Accepted · Agent decision under § 3 and D018
+
+Give the trusted controller one explicit approval request per milestone and persist its versioned policy and decisions in controller-owned SQLite storage. Keep that authority separate from simulation checkpoints. Reapply current outer restrictions, cumulative consumption and absolute time on recovery. Bind each allowed project environment, source scope and immutable check inputs to that decision. Extensions are versioned requests. A pending request cannot grant access.
+
+Keep raw executor access private to the harness. Dispatch typed file operations and fixed approved checks through verified bindings. Disable arbitrary terminals and uncontrolled channels, including project hooks, rather than trying to infer the effects of shell strings. Limit the visible repository export and keep untrusted test execution separate from editable files. Keep reviewer proposals separate from the immutable approved test version. Interrupt active work on revocation or expiry and retain available state. Stage 4 exposes this through a harness API. Ordinary interactive CLI approvals remain unchanged.
+
+## D020. Offline project checks
+
+1 January 2027 · Accepted · Agent decision under D017 and D018
+
+Reuse the pinned executor in separate minimal Linux images with the profile's required tools. Pin local image IDs, source revision and approved suite and dependency content in the controller. Supply dependencies read-only, with private temporary output. Builds and tests run without network access. The compact shell fixture retains its size check. Measure profile sizes independently. Use disposable fixtures and exclude real credentials, production and publishing.

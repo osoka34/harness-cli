@@ -1,4 +1,4 @@
-# Stage 3 Docker fixture
+# Isolated Docker fixtures
 
 Use a trusted local Linux Docker daemon with cgroup v2, the local volume driver,
 tmpfs and support for pausing containers. The test creates a disposable Git
@@ -51,31 +51,86 @@ client pin and compatibility tests together when changing that baseline. The
 controller separately requires the trusted image's full local SHA-256 ID. A
 provider ID alone cannot authenticate an image.
 
+## Language images
+
+Use the same trusted Linux executable for each profile. To reuse an existing
+approved compact image, create a fresh build context from the repository root.
+
+```sh
+set -eu
+out=$(mktemp -d)
+container=$(docker create --pull=never --network none "$HARNESS_TEST_IMAGE" /bin/sh)
+docker cp "$container:/usr/local/bin/harness-exec" "$out/harness-exec"
+docker rm "$container"
+```
+
+Packaging needs access to Debian package repositories. The recipe pins the
+base image and primary language tools. Transitive packages can change.
+Approve each resulting local image ID before using it. The runtime never
+pulls images, installs system packages or connects to a registry.
+
+```sh
+ids=$(mktemp -d)
+for profile in rust python; do
+    docker build --build-arg PROFILE="$profile" --iidfile "$ids/$profile" \
+      -f codex-rs/harness/docker/Profile.Dockerfile "$out"
+done
+export HARNESS_RUST_IMAGE=$(cat "$ids/rust")
+export HARNESS_PYTHON_IMAGE=$(cat "$ids/python")
+```
+
 ## Run
 
 ```sh
 cd codex-rs
-cargo test --locked -p codex-harness
-cargo test --locked -p codex-harness --lib isolation::tests::live_isolation -- --ignored --nocapture
+cargo test --locked --offline -p codex-harness
+cargo test --locked --offline -p codex-harness --lib isolation:: -- --ignored --nocapture --test-threads=1
 ```
 
-Docker runs only on explicit request. See the [validation record](../../../specs/2027-01-01-codex-harness/validation.md#stage-3-isolation-checks)
-for the tested versions and limitations.
+The second command requires Docker and the three image variables. It also
+runs the private transport tests for stage 3. See the [validation record](../../../specs/2027-01-01-codex-harness/validation.md#stage-4-verification).
 
 ## Controller contract
 
-The caller supplies separate, trusted repository, scratch and immutable checks
-directories. Use ordinary files and keep all real secrets out of the fixture.
-One pool records the base HEAD once. A session can start and stop processes,
-send stdin, read paged output and access workspace files. The implementer can
-write only to a private copy and scratch. The controller checks the changed
-paths before accepting a candidate. The reviewer and verifier each receive a
-fresh read-only export and separate scratch. Put temporary output in `/tmp`.
+Use disposable, separate repository, scratch and checks directories, all
+controlled by the trusted caller. Use ordinary files and dummy data. Supply a
+checks directory containing a nonempty `run` shell script and any approved
+offline inputs under `deps/`. Keep controller storage and real credentials
+outside these trees. Keep the host and Docker clocks synchronized.
 
-Run lifecycle calls to completion. Call `capture` even after losing the RPC
-connection. Retry a transient failure using the same binding. A failed import
-leaves the container paused for inspection. Only an explicit `discard_failed`
-decision can drop that unpublished work. Save the outcome before calling
-`cleanup`. The candidate ref survives cleanup. The pool's retry state lives
-in memory. A controller crash requires manual reconciliation of its labeled
-containers, worktrees and refs. Stopping a container destroys its tmpfs data.
+1. Resolve each task's [Pin](../src/environment.rs) against a trusted image map
+   and the committed base. A visible `Cargo.toml` or `pyproject.toml` suggests a
+   profile. Supply an explicit trusted choice for mixed projects.
+2. Open one [Ledger](../src/ledger.rs) per milestone in a private persistent
+   directory with independent host, organization and project restrictions.
+   Supply trusted Unix seconds. Present the full policy returned by `propose`
+   and call `resolve` with its exact hash and the user's decision. Suppress
+   duplicate prompts. Keep full terms private and use `history` for the
+   sanitized audit. On restart supply current restrictions and use `pending`
+   to recover outstanding requests.
+3. Give the ledger to [Runtime](../src/isolation/guarded.rs). Keep the runtime
+   in the controller. Associate each binding with its authenticated session.
+   Only route typed requests for that session. An authorization failure carries
+   the [Decision](../src/policy.rs) via `anyhow::Error::downcast_ref`. The
+   controller may propose a versioned extension and show the returned delta.
+   Resolve action, spend and time changes between checks. For new mounts,
+   path scopes, test inputs or physical limits, save and retire the workers,
+   close the runtime and resolve the pending proposal through the reopened
+   ledger before creating fresh environments.
+4. Use `begin_tests` and `poll_tests` to run only `/bin/sh /checks/run` in
+   a separate read-only verifier with private scratch. Rust verification
+   permits execution in bounded `/tmp` for Cargo test binaries. Worker checks
+   use a frozen preview. Clean verification uses the recorded revision.
+   The controller can inspect reviewer proposals by digest. Save any accepted
+   proposal separately and request approval for the new suite digest.
+5. Call `revoke` to interrupt running checks and save available writer edits.
+   Run lifecycle calls to completion. Use `capture` even after losing the RPC
+   connection. Retry transient failures with the same binding. Failed import
+   leaves the container paused for inspection. Only explicit `discard_failed`
+   can drop unpublished edits. Record outcomes before `cleanup`, then `close`.
+   Candidate refs survive cleanup. A failed launch can retry cleanup by task ID.
+
+The approval journal persists across sessions. Live Docker handles, proposals
+for test content and recovery retries are in memory. A controller crash requires
+manual reconciliation of labeled containers, worktrees and refs. Stopping a
+writer destroys its tmpfs data. The ordinary CLI does not use this API.

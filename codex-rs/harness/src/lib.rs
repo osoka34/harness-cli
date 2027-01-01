@@ -9,10 +9,13 @@
 //! [isolation] API runs commands in disposable Docker fixtures.
 mod archive;
 mod checkpoint;
+pub mod environment;
 mod failure;
 pub mod graph;
 pub mod isolation;
+pub mod ledger;
 mod operations;
+pub mod policy;
 pub mod profile;
 mod recovery;
 mod simulation;

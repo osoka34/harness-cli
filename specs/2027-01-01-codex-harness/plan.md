@@ -2,7 +2,7 @@
 
 [Specification v1.0](codex-harness.md) · [Scope](requirements.md) · [Validation](validation.md) · [Decisions](decisions.md) · [Roadmap](../roadmap.md)
 
-**Status on 1 January 2027.** Stage 0 met the criteria in Appendix B. Stages 1 and 2 passed with a test backend. Stage 3 passed on backend B with Docker fixtures. Stages 4–7 have not started.
+**Status on 1 January 2027.** Stage 0 met the criteria in Appendix B. Stages 1 and 2 passed with a test backend. Stage 3 passed on backend B with Docker fixtures. Stage 4 passed on the same backend with permissions and language profiles. Stages 5–7 have not started.
 The fork's starting revision on `main` was `d30bd3268722668e20a6c3257fb2eacfd5cbe697`.
 Under D008, we verified the fork map and the reproducibility of the [A/B/C sample](baseline_fixture.py). The [report](baseline.md) records build conditions, results and gaps. The standard CLI built successfully and 50 selected tests passed on the reference build. On retry, the Docker server responded through OrbStack. Measuring KPIs requires a separate series of agent tasks. Independent review and rechecking of the fixes are complete. [PR #1](https://github.com/osoka34/harness-cli/pull/1) merged into `main`, establishing `c994e19fc7f3f23720ca2e8da2eba9a5a26da6d0` as the base for stage 1.
 
@@ -120,7 +120,7 @@ Check the stage 2 changes and commit them in English under [project D003](../dec
 3. Completed [Docker enforcement](../../codex-rs/harness/src/isolation/docker.rs) and [session routing](../../codex-rs/harness/src/isolation/mod.rs). The worker pool reserves one verification slot. Every role transition uses a new container.
 4. Completed the [live scenario](../../codex-rs/harness/src/isolation/tests.rs), independent review and fault injection. The first run exposed a missing file during transfer. [D015](decisions.md#d015-snapshot-transport-and-recovery-after-rejection) and [D016](decisions.md#d016-interrupted-capture-and-cleanup) cover the corrections and retry cases. See [final results and limits](validation.md#stage-3-isolation-checks).
 
-Stop here. Stage 4 will cover permissions and project environments. Real autonomous workloads, CLI integration and KPI comparison remain deferred.
+Stage 3 ended before permissions and project environments. Real autonomous workloads, CLI integration and KPI comparison remain deferred.
 
 ### Stage 3 compact image
 
@@ -128,9 +128,20 @@ Completed [D017](decisions.md#d017-compact-executor-image). The [compact image c
 
 ## Stage 4 environment profiles
 
-Planned under [D018](decisions.md#d018-project-environments-in-stage-4). Implementation has not started.
+Completed under [D018](decisions.md#d018-project-environments-in-stage-4).
 
 1. Select an approved profile from trusted configuration. Otherwise use `Cargo.toml` or `pyproject.toml` in the task scope to suggest Rust or Python. Require an explicit selection for mixed or ambiguous projects. Validate the choice against the milestone policy before launch.
 2. Keep the compact base available for shell tasks. Prepare minimal pinned images for Rust (rustc, Cargo and linker) and Python (interpreter and package tooling). Reuse each image across matching workers. Record tool versions, image ID and dependency inputs for verification.
 3. Share approved dependency files read-only. Give each attempt private, bounded writable storage for Cargo output, Python environments and temporary files. Run clean verification from the recorded revision with the same pinned inputs and fresh writable storage.
 4. Run the [profile checks](validation.md#stage-4-profile-checks) alongside V2 and V3. Measure shared and per-task storage separately. Keep the 128 MiB regression budget specific to the compact base.
+
+## Stage 4 implementation
+
+[PR #5](https://github.com/osoka34/harness-cli/pull/5) merged at `966500280f609bb35c98b1b04d27c4446703ddc0`. Follow [D019](decisions.md#d019-stage-4-approval-boundary) and [D020](decisions.md#d020-offline-project-checks). Start with negative tests for each component.
+
+1. Completed the [permission engine](../../codex-rs/harness/src/policy.rs) and [approval ledger](../../codex-rs/harness/src/ledger.rs). The controller rechecks current restrictions, deadlines and usage on restart.
+2. Completed [profile selection and input pinning](../../codex-rs/harness/src/environment.rs) and the two [language images](../../codex-rs/harness/docker/Profile.Dockerfile). Each profile passed offline verification on two independent changes.
+3. Completed [guarded dispatch](../../codex-rs/harness/src/isolation/guarded.rs), scoped Git exports, isolated test previews, reviewer proposals and interruption. The raw executor is private.
+4. V2, V3, language checks and independent review are complete. See [measurements and remaining limits](validation.md#stage-4-verification).
+
+Stop after stage 4. The next stage starts with one task through local integration. Leave CLI integration, autonomous workloads and KPIs outside this change.

@@ -196,8 +196,35 @@ The [live V2 test](../../codex-rs/harness/src/isolation/tests.rs) passed on the 
 
 ### Stage 4 profile checks
 
-Planned, pending implementation of [D018](decisions.md#d018-project-environments-in-stage-4).
+Completed under [D018](decisions.md#d018-project-environments-in-stage-4).
 
 - Check manifest detection, a permitted override and ambiguous inputs. Deny an unapproved profile or image before execution. Block missing tools or dependencies without falling back to the host or enabling network access.
 - Build and test a small Rust fixture and run a Python test suite with declared dependencies offline. For each profile, start two workers with the same pinned image. Verify that neither can modify shared dependency files or see the other's outputs.
 - Repeat tests on the recorded revision in a fresh verifier. A dependency left only in worker scratch must be absent. Record image and dependency storage once per shared input, then measure writable layers, temporary files and build output per task. Recheck the compact base separately.
+
+## Stage 4 verification
+
+**Passed on 1 January 2027.** On macOS arm64 with OrbStack, Docker 29.10.2 and Linux arm64 containers, 96 default tests and seven explicit Docker tests passed. The [run instructions](../../codex-rs/harness/docker/README.md#run) include the offline commands. From `codex-rs`, `cargo fmt --check -p codex-harness` and `cargo clippy --locked --offline -p codex-harness --all-targets --no-deps -- -D warnings` passed. Stable rustfmt warned that the nightly import grouping setting was unavailable. The final Docker listing for the fixture owner label was empty.
+
+### V3 and recovery
+
+- [Policy tests](../../codex-rs/harness/src/policy_tests.rs) covered roles, explicit denials, paths, destinations, unsupported routes, strict limits and separate publication permissions. [Ledger tests](../../codex-rs/harness/src/ledger_tests.rs) covered the exclusive writer, hashed proposals, persisted decisions, spending, stale clocks, redaction, refusal and changes to outer policy. An old approval and a pending extension could not restore expired or revoked authority. The controller reads the dedicated journal independently of simulation checkpoints.
+- [Live permission tests](../../codex-rs/harness/src/isolation/guarded_tests.rs) performed ten reads, closed the runtime, reopened SQLite and started another session. One proposal covered both sessions. The old binding failed and the new read succeeded. The ledger retained eleven charged operations before the restart, including launch. Invalid bindings, protected files, reviewer writes, uncontrolled tools and network dispatch failed. The immutable script stayed unchanged. Reviewer proposals used separate content digests. A duplicate extension reused the pending request, refusal preserved the old scope and a subsequently approved change took effect.
+- A running check signaled readiness before revocation. The verifier disappeared, new work failed and the saved Git revision contained the last writer bytes. A separate expiration test left a long check unpolled. The verifier stopped and the watchdog finished before the next poll. The writer remained available for capture. The [V2 scenario](../../codex-rs/harness/src/isolation/tests.rs) passed again, including loss of transport, review and clean verification.
+- Separate reviewers checked the ledger and policy, runtime and input isolation. Regression tests reproduced duplicate requests using redundant paths, failure to adopt tighter outer limits and acceptance of Git filters before correction. Rechecks covered filter rejection, expiry, retryable close and failed launch cleanup, immutable test reads, extensions and scratch isolation.
+
+### Profile measurements
+
+The compact executor from [D017](decisions.md#d017-compact-executor-image) was reused unchanged. The two language images reuse its trusted binary. Docker image Size is shared by workers. SizeRw was measured after edits and excludes the bounded writable mounts. Values in KiB are from `du -sk` inside the [offline fixtures](../../codex-rs/harness/src/isolation/profile_tests.rs). Output is included in scratch. Each source export used 12 KiB in the language fixtures.
+
+| Profile | Shared image, bytes | SizeRw per worker, bytes | Shared dependencies, KiB | Scratch per check, KiB | Build or install output, KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Base | 91,689,490 | 774 | — | — | — |
+| Rust | 809,597,236 | 774 | 8 | 19,440 | 19,364 |
+| Python | 227,710,239 | 225,207 | 4 | 32 | 20 |
+
+- Rust used `sha256:ec1a0d0ac96324f294049688c4dc9db6f443ec6dd2f0f23904d2fd2aebeb8895` with rustc and Cargo 1.85.1 and GCC 14.2.0. The first run compiled successfully but Docker denied execution of test binaries on scratch. Only Rust verifiers now get executable private scratch.
+- Python used `sha256:eaf598b0dc90d678eb2b0bb894039e38a7da2e253be1210521429d270eb5ab82` with Python 3.13.5 and pip 25.1.1. Installation used a local wheel with the index disabled.
+- Both profiles gave workers A and B the same image and read-only dependency snapshot. Each produced its own result, loaded a private scratch dependency and could not modify shared inputs. Fresh verification reproduced A's result without inheriting that dependency. Missing tools, an untrusted image map and a removed dependency blocked startup. [Selection tests](../../codex-rs/harness/src/environment_tests.rs) covered mixed manifests and trusted overrides.
+
+**Limits.** Only disposable fixtures ran. Packaging used Debian repositories. Task execution stayed offline. Approved scope and physical limits are fixed for live mounts. Changing those requires capture and a fresh environment. The container deadline uses synchronized clocks and rounds down conservatively. Live handles and reviewer proposal contents remain in memory. Recovery after a controller crash still requires manual Docker and worktree reconciliation. The harness has no ordinary CLI approval integration, model calls, publishing, second backend or KPI run.

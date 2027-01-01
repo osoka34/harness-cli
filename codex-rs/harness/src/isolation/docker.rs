@@ -23,6 +23,7 @@ mod tests;
 const OWNER: &str = "io.harness.stage3.owner";
 const TIMEOUT: Duration = Duration::from_secs(60);
 
+#[derive(Clone)]
 pub(super) struct Container {
     id: String,
     owner: String,
@@ -211,8 +212,10 @@ impl Container {
         source: &Path,
         checks: &Path,
         readonly: bool,
+        execute_scratch: bool,
+        expiry: Option<u64>,
     ) -> Result<Self> {
-        Self::provision(image, l, source, checks, readonly)
+        Self::provision(image, l, source, checks, readonly, execute_scratch, expiry)
             .await
             .context("BLOCKED: isolated Docker environment unavailable")
     }
@@ -223,6 +226,8 @@ impl Container {
         source: &Path,
         checks: &Path,
         readonly: bool,
+        execute_scratch: bool,
+        expiry: Option<u64>,
     ) -> Result<Self> {
         validate(image, l)?;
         let source = input(source)?;
@@ -243,6 +248,8 @@ impl Container {
             .to_string();
         let source_target = if readonly { "/workspace" } else { "/input" };
         let scratch = if readonly { l.disk_mib } else { l.disk_mib / 2 };
+        // Cargo runs newly compiled test binaries in the read-only verifier.
+        let execution = if execute_scratch { "exec" } else { "noexec" };
         let mut create = docker();
         create.args([
             "create",
@@ -261,12 +268,11 @@ impl Container {
             "--log-driver=none",
             "--env=HOME=/tmp",
             "--env=TMPDIR=/tmp",
-            "--entrypoint=/bin/sleep",
             &format!("--cpus={}", l.cpu_cores),
             &format!("--pids-limit={}", l.pids_limit),
             &format!("--memory={}m", l.memory_mib),
             &format!("--memory-swap={}m", l.memory_mib),
-            &format!("--tmpfs=/tmp:rw,nosuid,nodev,size={scratch}m,mode=1777"),
+            &format!("--tmpfs=/tmp:rw,nosuid,nodev,{execution},size={scratch}m,mode=1777"),
             &format!("--mount=type=bind,src={source},dst={source_target},readonly"),
             &format!("--mount=type=bind,src={checks},dst=/checks,readonly"),
         ]);
@@ -283,7 +289,28 @@ impl Container {
                 l.disk_mib - scratch
             ));
         }
-        let id = match run(create.args([image, "infinity"])).await {
+        // Start the timer inside the verifier, after Docker provisioning.
+        // Round down conservatively for second-resolution container clocks.
+        // Only a controller-supplied integer is passed to the fixed program.
+        if let Some(end) = expiry {
+            const TIMER: &str = r#"seconds=$(awk -v end="$1" 'BEGIN {
+                left=end-systime()-1
+                if (left<1) exit 1
+                printf "%.0f", left
+            }')
+            exec /bin/sleep "$seconds""#;
+            create.args([
+                "--entrypoint=/bin/sh",
+                image,
+                "-ec",
+                TIMER,
+                "deadline",
+                &end.to_string(),
+            ]);
+        } else {
+            create.args(["--entrypoint=/bin/sleep", image, "infinity"]);
+        }
+        let id = match run(&mut create).await {
             Ok(id) if valid_id(&id) => id,
             result => {
                 // A failed create can still leave a container behind.
@@ -414,8 +441,40 @@ impl Container {
         Ok(doc)
     }
 
-    pub(super) async fn freeze(&self) -> Result<()> {
+    pub(super) async fn tools(&self, kind: crate::environment::Kind) -> Result<String> {
+        use crate::environment::Kind;
+        let probe = match kind {
+            Kind::Base => return Ok(String::new()),
+            Kind::Rust => "rustc --version && cargo --version && cc --version && ld --version",
+            Kind::Python => "python3 --version && python3 -m pip --version",
+        };
+        run(docker().args(["exec", "-w", "/", &self.id, "/bin/sh", "-ec", probe]))
+            .await
+            .context("BLOCKED: required tool unavailable")
+    }
+
+    pub(super) async fn thaw(&self) -> Result<()> {
+        ensure!(
+            self.checked().await?["State"]["Paused"] == true,
+            "worker not paused"
+        );
+        run(docker().args(["unpause", &self.id])).await?;
+        Ok(())
+    }
+
+    pub(super) async fn interrupt_verifier(&self) -> Result<()> {
         let doc = self.checked().await?;
+        if doc["State"]["Status"] == "exited" {
+            return Ok(());
+        }
+        self.pause(&doc).await
+    }
+
+    pub(super) async fn freeze(&self) -> Result<()> {
+        self.pause(&self.checked().await?).await
+    }
+
+    async fn pause(&self, doc: &Value) -> Result<()> {
         ensure!(doc["State"]["Running"] == true, "workspace unavailable");
         if doc["State"]["Paused"] != true {
             run(docker().args(["pause", &self.id])).await?;
