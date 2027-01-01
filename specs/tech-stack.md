@@ -19,8 +19,12 @@ The `codex-harness` crate provides the controller simulation, Git and SQLite
 recovery fixtures and an explicit [isolation API](../codex-rs/harness/src/isolation/mod.rs).
 Its Docker fixture uses the fork's separate `harness-exec` binary over private
 stdio. The standard CLI remains disconnected. Run `cargo test --locked -p codex-harness`
-from `codex-rs/`. The [live test](../codex-rs/harness/docker/README.md) requires
-a trusted pinned image and a local Linux Docker daemon with cgroup v2.
+from `codex-rs/`. The [live tests](../codex-rs/harness/docker/README.md) require
+pinned base, Rust and Python images and a local Linux Docker daemon with cgroup v2.
+The [permission engine](../codex-rs/harness/src/policy.rs) and [approval ledger](../codex-rs/harness/src/ledger.rs)
+guard typed operations through [Runtime](../codex-rs/harness/src/isolation/guarded.rs).
+The controller stores each milestone's permissions and cumulative charges in
+a dedicated SQLite directory separate from simulation checkpoints.
 
 ## How the current version works
 

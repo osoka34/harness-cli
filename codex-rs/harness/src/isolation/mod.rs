@@ -1,7 +1,14 @@
 //! Controller-owned, disposable Docker fixtures. No CLI, model, or local fallback.
-//! Only the controller holds a pool. A worker gets a single borrowed session.
+//! Only the trusted controller holds a [Runtime]. Workers receive opaque bindings.
 //! Run lifecycle calls to completion and explicitly capture before cleanup.
 mod docker;
+mod guarded;
+pub use guarded::Runtime;
+
+#[cfg(test)]
+mod guarded_tests;
+#[cfg(test)]
+mod profile_tests;
 mod rpc;
 mod tree;
 
@@ -65,6 +72,8 @@ impl Environment {
             source.path(),
             &pool.checks,
             role != Role::Implementer,
+            pool.rust && role == Role::Verifier,
+            pool.expiry.filter(|_| role == Role::Verifier),
         )
         .await?;
         let rpc = match Rpc::connect(container.command()).await {
@@ -105,7 +114,10 @@ struct Task {
 }
 
 /// A single trusted controller owns one milestone, one pinned image and one base.
-pub struct Pool {
+struct Pool {
+    expiry: Option<u64>,
+    rust: bool,
+    read_roots: Option<Vec<String>>,
     repo: PathBuf,
     root: PathBuf,
     checks: PathBuf,
@@ -151,6 +163,9 @@ impl Pool {
         }
         let base = Archive::new(repo.clone(), root.clone())?.head()?;
         Ok(Self {
+            expiry: None,
+            rust: false,
+            read_roots: None,
             repo,
             root,
             checks,
@@ -166,7 +181,9 @@ impl Pool {
 
     pub async fn start(&mut self, task: &str, attempt: u64, paths: &[String]) -> Result<Binding> {
         ensure!(
-            !self.tasks.contains_key(task) && attempt > 0 && !paths.is_empty(),
+            !self.tasks.contains_key(task)
+                && attempt > 0
+                && (self.read_roots.is_some() || !paths.is_empty()),
             "invalid or active task"
         );
         ensure!(
@@ -182,6 +199,7 @@ impl Pool {
             &self.base,
             paths,
         )?;
+        tree.read_roots.clone_from(&self.read_roots);
         let result = async {
             let source = tree.export(&self.base)?;
             Environment::launch(self, task, attempt, Role::Implementer, source).await
@@ -336,7 +354,7 @@ impl Pool {
 
 /// The borrow prevents a role transition while this session is in use.
 /// This is the entire worker surface. There is no raw RPC or environment selector.
-pub struct Session<'a> {
+struct Session<'a> {
     rpc: &'a mut Rpc,
     role: Role,
 }
@@ -346,6 +364,7 @@ impl Session<'_> {
         self.rpc.start(process, argv).await
     }
 
+    #[cfg(test)]
     pub async fn write_stdin(&mut self, process: &str, chunk: &[u8]) -> Result<()> {
         self.rpc.write_stdin(process, chunk).await
     }
@@ -354,6 +373,7 @@ impl Session<'_> {
         self.rpc.read(process, after).await
     }
 
+    #[cfg(test)]
     pub async fn terminate(&mut self, process: &str) -> Result<()> {
         self.rpc.terminate(process).await
     }
@@ -365,9 +385,5 @@ impl Session<'_> {
     pub async fn write_file(&mut self, path: &str, data: &[u8]) -> Result<()> {
         ensure!(self.role == Role::Implementer, "read-only session");
         self.rpc.write_file(path, data).await
-    }
-
-    pub async fn disconnect(&mut self) {
-        self.rpc.disconnect().await;
     }
 }

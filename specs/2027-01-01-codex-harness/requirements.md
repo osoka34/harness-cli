@@ -4,7 +4,7 @@
 
 ## Objective
 
-The author supplied `~/Downloads/codex-harness-spec.md` for `harness-cli`. This specification incorporates the complete product requirements and scope by reference to [Codex Harness](codex-harness.md). Preserve the external original. The current iteration covers only stage 3 of Appendix B. Assign implementation to subagents and independent verification to different subagents.
+The author supplied `~/Downloads/codex-harness-spec.md` for `harness-cli`. This specification incorporates the complete product requirements and scope by reference to [Codex Harness](codex-harness.md). Preserve the external original. The current iteration covers only stage 4 of Appendix B. Assign implementation to subagents and independent verification to different subagents.
 
 ## Starting point
 
@@ -43,6 +43,16 @@ Implement one isolated execution backend under § 2, Appendix B stage 3, D003 an
 - Bind the task, attempt, role and session to the environment. Cover process start, stdin, streaming, status, exit, termination, file operations and owned cleanup. Preserve unfinished work. Prove a disconnect cannot cause host execution or a backend switch.
 - Verify isolation with two simultaneous tasks, revoke the old writer before a read-only reviewer handoff and run independent clean verification against the recorded revision with the worker pool full. Exercise failures, document evidence and limitations, and have independent subagents review the implementation and fixes.
 - Stop after stage 3. Leave ordinary CLI behavior unchanged. Use dummy data only. Defer the full permission engine, live autonomous workloads, second backend and metrics integration to later stages. Keep the external source unchanged.
+
+## Stage 4 deliverables and scope
+
+Implement § 3, Appendix B stage 4, [V3](validation.md#v3) and [project environment profiles](plan.md#stage-4-environment-profiles) under D018 on the stage 3 Docker backend. Use a controller-facing approval API and disposable local fixtures.
+
+- Present one milestone request with the scope, outcomes, actions, paths, network destinations, limits, duration, stop conditions and publication terms. Persist the approved policy, version, hash, expiry and sanitized decisions. Recheck current restrictions and usage on restart. Ten routine reads and a session restart within approval require no additional prompt.
+- Intersect host, organization, project, milestone, task and role restrictions. Enforce the role matrix, strict numeric bounds, denial precedence, default denial and separation of local integration from publication. Return ALLOW, DENY or REQUIRE_APPROVAL before dispatch. Show the delta, affected tasks and duration for authorized extensions, deduplicate requests and preserve the previous scope on refusal. Reject stale or expired approval and support explicit revocation during execution with interruption and state preservation.
+- Enforce the policy in the isolated execution path. Protect immutable acceptance tests and separate reviewer proposals. Disable uncontrolled channels. Exercise V2 and V3 negative cases including bindings, tool routes, protected paths and forbidden network access. No fallback to the host.
+- Support compact base, Rust and Python profiles with trusted selection, manifest detection, explicit overrides and pinned inputs. Share read-only dependencies, isolate writable output and verify small projects offline in fresh containers. Measure footprint and retain the compact base check. Follow the [profile checks](validation.md#stage-4-profile-checks).
+- Test first, use subagents for implementation and separate review, address confirmed findings and record results and limits. Stop after stage 4. Keep the ordinary CLI, its approvals and the external specification unchanged. Exclude real autonomous workloads, live model calls, actual publication or deployment, the second backend and KPI integration.
 
 ## Open details
 

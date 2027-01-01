@@ -90,16 +90,13 @@ async fn run(session: &mut Session<'_>, id: &str, script: &str) -> Result<i32> {
 
 // Test fixtures have an explicit discard policy on test failure. Production
 // controllers must retain unfinished work for a deliberate recovery decision.
-struct FixturePool(Pool);
-
-impl Drop for FixturePool {
+impl Drop for Pool {
     fn drop(&mut self) {
         for env in self
-            .0
             .tasks
             .values()
             .filter_map(|t| t.worker.as_ref())
-            .chain(self.0.verifier.iter())
+            .chain(self.verifier.iter())
         {
             let _ = std::process::Command::new("docker")
                 .args(["rm", "-fv", env.container.id()])
@@ -183,8 +180,7 @@ fn assert_volume_removed(volume: &str) -> Result<()> {
 async fn live_isolation() -> Result<()> {
     let (dir, profile) = fixture()?;
     let image = std::env::var("HARNESS_TEST_IMAGE")?;
-    let mut fixture = FixturePool(pool(&dir, &profile, &image)?);
-    let controller = &mut fixture.0;
+    let controller = &mut pool(&dir, &profile, &image)?;
     let control = dir.path().join("host-control");
     fs::write(&control, "unchanged")?;
     let paths = ["value".to_owned()];

@@ -228,6 +228,7 @@ impl Rpc {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(super) async fn write_stdin(&mut self, process: &str, chunk: &[u8]) -> Result<()> {
         ensure!(chunk.len() <= MAX_PAYLOAD, "stdin chunk too large");
         let response = self.call("process/write", json!({
@@ -297,6 +298,7 @@ impl Rpc {
         })
     }
 
+    #[cfg(test)]
     pub(super) async fn terminate(&mut self, process: &str) -> Result<()> {
         let result = self
             .call("process/terminate", json!({"processId":process}))

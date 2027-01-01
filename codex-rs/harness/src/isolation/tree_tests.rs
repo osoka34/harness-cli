@@ -249,3 +249,52 @@ fn retry_capture_after_ref_and_index_locks() -> Result<()> {
     tree.cleanup()?;
     Ok(())
 }
+
+#[test]
+fn restricted_export_preserves_hidden_files_and_preview_is_read_only() -> Result<()> {
+    let (dir, repo, base) = fixture()?;
+    let root = dir.path().join("workers");
+    let mut tree = Tree::create(&repo, &root, "M", "A", 1, &base, &["src/lib".into()])?;
+    tree.read_roots = Some(vec!["src/lib".into()]);
+    let source = tree.export(&base)?;
+    assert!(!source.path().join("control").exists());
+    assert!(!source.path().join("src/remove").exists());
+    let tar = dir.path().join("out.tar");
+    make_tar(&tar, &[("src/lib", "current")])?;
+    let preview = tree.preview(&tar)?;
+    assert_eq!(
+        fs::read_to_string(preview.path().join("src/lib"))?,
+        "current"
+    );
+    assert_eq!(tree.checkout.head()?, base);
+    tree.import(&tar)?;
+    assert_eq!(
+        fs::read_to_string(tree.path().join("control"))?,
+        "protected"
+    );
+    tree.cleanup()
+}
+
+#[test]
+fn configured_checkout_filters_are_blocked() -> Result<()> {
+    let (dir, repo, base) = fixture()?;
+    ensure!(
+        git_command(&repo)
+            .args(["config", "filter.demo.smudge", "cat"])
+            .status()?
+            .success()
+    );
+    assert!(
+        Tree::create(
+            &repo,
+            &dir.path().join("workers"),
+            "M",
+            "A",
+            1,
+            &base,
+            &["src".into()]
+        )
+        .is_err()
+    );
+    Ok(())
+}
