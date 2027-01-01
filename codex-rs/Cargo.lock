@@ -3968,6 +3968,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "codex-harness"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "codex-state",
+ "codex-utils-absolute-path",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sqlx",
+ "sqlx-macros",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "codex-history"
 version = "1.0.0"
 dependencies = [
