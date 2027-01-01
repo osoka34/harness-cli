@@ -23,7 +23,7 @@ use tokio_util::sync::CancellationToken;
 pub(crate) const DRAFT_INSTRUCTIONS: &str = r#"
 ## Additional output for this review only
 
-There is no active spec. Do not ask the user to select one. Inspect the requested revision and tests before writing the report. Extend the JSON object above with one extra top-level field "spec_draft": {"component":"short-kebab-case-name","requirements":"Markdown in the user's language"}. The parent will save it for the user to inspect. Never write files yourself.
+There is no active spec. Do not ask the user to select one. Inspect the requested revision and tests before writing the report. Extend the JSON object above with one extra top-level field "spec_draft": {"component":"short-kebab-case-name","requirements":"Markdown in English"}. The parent will save it for the user to inspect. Never write files yourself.
 Describe the current behavior of the reviewed component, including inputs, outcomes, constraints, observable examples, code references and open questions. Separate observed facts from uncertainties. Omit secrets, proposed fixes, invented intent and approval claims. Keep findings in the review report. If the review is incomplete, omit spec_draft and explain the gap."#;
 
 #[derive(Default)]
@@ -101,7 +101,7 @@ impl ReviewSpec {
         cancel: &CancellationToken,
     ) {
         let note = if let Some(reason) = self.unavailable {
-            format!("Не удалось определить спеку для ревью. {reason}")
+            format!("Could not identify the review spec. {reason}")
         } else if let Some(project) = self.destination {
             if !matches!(
                 output.overall_correctness.as_str(),
@@ -111,8 +111,8 @@ impl ReviewSpec {
                 return;
             }
             match save(session, turn, project, draft, cancel).await {
-                Ok(path) => format!("Черновик спеки для просмотра — {path}"),
-                Err(err) => format!("Черновик спеки не сохранён. {err}"),
+                Ok(path) => format!("Draft spec for review — {path}"),
+                Err(err) => format!("Draft spec was not saved. {err}"),
             }
         } else {
             return;
@@ -132,14 +132,14 @@ async fn save(
         component,
         requirements,
     } = serde_json::from_value(draft)
-        .map_err(|_| anyhow::anyhow!("Ревьюер не вернул описание компонента."))?;
+        .map_err(|_| anyhow::anyhow!("The reviewer did not return a component description."))?;
     let date = turn
         .current_date
         .as_deref()
-        .ok_or_else(|| anyhow::anyhow!("Нет даты ревью."))?;
+        .ok_or_else(|| anyhow::anyhow!("Missing review date."))?;
     let feature = format!("{date}-{component}");
     let content = format!(
-        "> Черновик по коду от {date}. Требования не согласованы.\n\n{}\n",
+        "> Draft based on the code as of {date}. Requirements have not been approved.\n\n{}\n",
         requirements.trim()
     );
     anyhow::ensure!(
@@ -147,12 +147,12 @@ async fn save(
             && !requirements.trim().is_empty()
             && content.len() <= MAX_DOC_BYTES
             && !content.contains('\0'),
-        "Некорректный черновик."
+        "Invalid draft."
     );
     let env = turn.initial_environments.resolve_env(None)?;
     anyhow::ensure!(
         Project::resolve(env, project_root(env).await?).await? == project,
-        "Проект изменился."
+        "The project has changed."
     );
     let folder = project.specs_dir.join_descendant(&feature)?;
     let path = folder.join_descendant("requirements.md")?;
@@ -160,15 +160,15 @@ async fn save(
     let policy = sandbox.permissions.file_system_sandbox_policy();
     anyhow::ensure!(
         policy.can_write_path(&path, &sandbox.policy_context()),
-        "Нет прав на запись в specs/."
+        "No write access to specs/."
     );
     let memory = session
         .services
         .thread_extension_data
         .get_or_init(Memory::default);
     let mut active = memory.0.try_lock()?;
-    anyhow::ensure!(active.is_none(), "Уже есть активная спека.");
-    anyhow::ensure!(!cancel.is_cancelled(), "Ревью отменено.");
+    anyhow::ensure!(active.is_none(), "A spec is already active.");
+    anyhow::ensure!(!cancel.is_cancelled(), "Review canceled.");
     let fs = env.environment().get_filesystem();
     fs.create_directory(
         &folder,
@@ -179,19 +179,19 @@ async fn save(
         Some(&sandbox),
     )
     .await?;
-    anyhow::ensure!(!cancel.is_cancelled(), "Ревью отменено.");
+    anyhow::ensure!(!cancel.is_cancelled(), "Review canceled.");
     fs.write_file_checked(&path, content.as_bytes().to_vec(), None, Some(&sandbox))
         .await?;
     anyhow::ensure!(
         read_doc(env, &path).await?.as_ref() == Some(&content),
-        "Не удалось проверить сохранение."
+        "Could not verify the saved draft."
     );
     *active = Some(Task::new(
         project,
         State::Revision {
             proposal: Box::new(Proposal {
                 feature,
-                summary: format!("Черновик по коду — {component}"),
+                summary: format!("Draft based on code — {component}"),
                 ..Proposal::default()
             }),
             feedback: String::new(),

@@ -2983,12 +2983,12 @@ exclude = []
         ),
         (
             r#"[shell_environment_policy.filters]
-"секрет_*" = "exclude"
+"αβγ_*" = "exclude"
 "#,
-            "shell_environment_policy.filters.СЕКРЕТ_*",
+            "shell_environment_policy.filters.ΑΒΓ_*",
             serde_json::json!("include"),
             r#"[shell_environment_policy.filters]
-"секрет_*" = "include"
+"αβγ_*" = "include"
 "#,
         ),
         (

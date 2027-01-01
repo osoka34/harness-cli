@@ -76,8 +76,8 @@ pub fn bytes_to_string_smart(bytes: &[u8]) -> String {
 // Windows-1252 reassigns a handful of 0x80-0x9F slots to smart punctuation (curly quotes, dashes,
 // ™). CP866 uses those *same byte values* for uppercase Cyrillic letters. When chardetng sees shell
 // snippets that mix these bytes with ASCII it sometimes guesses IBM866, so “smart quotes” render as
-// Cyrillic garbage (“УФЦ”) in VS Code. However, CP866 uppercase tokens are perfectly valid output
-// (e.g., `ПРИ test`) so we cannot flip every 0x80-0x9F byte to Windows-1252 either. The compromise
+// Cyrillic letters in VS Code. CP866 uppercase tokens are also valid shell output,
+// so we cannot interpret every 0x80-0x9F byte as Windows-1252. The compromise
 // is to only coerce IBM866 to Windows-1252 when (a) the high bytes are exclusively the punctuation
 // values listed below and (b) we spot adjacent ASCII. This targets the real failure case without
 // clobbering legitimate Cyrillic text. If another code page has a similar collision, introduce a
@@ -106,8 +106,8 @@ fn detect_encoding(bytes: &[u8]) -> &'static Encoding {
     // render the characters users expect instead of Cyrillic junk. References:
     // - Windows-1252 reserving 0x80-0x9F for curly quotes/dashes:
     //   https://en.wikipedia.org/wiki/Windows-1252
-    // - CP866 mapping 0x93/0x94/0x96 to Cyrillic letters, so the same bytes show up as “УФЦ” when
-    //   mis-decoded: https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/PC/CP866.TXT
+    // - CP866 mapping 0x93/0x94/0x96 to Cyrillic letters U+0423, U+0424 and U+0426:
+    //   https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/PC/CP866.TXT
     if encoding == IBM866 && looks_like_windows_1252_punctuation(bytes) {
         return WINDOWS_1252;
     }

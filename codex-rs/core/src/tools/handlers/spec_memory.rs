@@ -357,7 +357,7 @@ pub(super) fn spec_files(feature: Option<&str>) -> impl Iterator<Item = SpecFile
             path: "decisions.md".into(),
             key: "project_decisions",
             body: |p| p.project_decisions.as_deref(),
-            empty_log: Some("# Решения проекта\n"),
+            empty_log: Some("# Project decisions\n"),
         },
     ];
     shared
@@ -386,7 +386,7 @@ pub(super) fn spec_files(feature: Option<&str>) -> impl Iterator<Item = SpecFile
                     path: format!("{folder}/decisions.md"),
                     key: "feature_decisions",
                     body: |p| p.feature_decisions.as_deref(),
-                    empty_log: Some("# Решения по задаче\n"),
+                    empty_log: Some("# Task decisions\n"),
                 },
             ]
         }))

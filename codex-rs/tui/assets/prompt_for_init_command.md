@@ -5,6 +5,7 @@ Follow the outline below, but adapt as needed — add sections if relevant, and 
 
 Document Requirements
 
+- Write the guide in English by default.
 - Title the document "Repository Guidelines".
 - Use Markdown headings (#, ##, etc.) for structure.
 - Keep the document concise. 200-400 words is optimal.
@@ -35,7 +36,7 @@ Testing Guidelines
 
 Commit & Pull Request Guidelines
 
-- Require Conventional Commits 1.0.0 (`type: description` or `type(scope): description`). Use Git history for compatible scope names and examples only.
+- Require English commit messages following Conventional Commits 1.0.0 (`type: description` or `type(scope): description`). Use Git history for compatible scope names and examples only.
 - Outline pull request requirements (descriptions, linked issues, screenshots, etc.).
 
 (Optional) Add other sections if relevant, such as Security & Configuration Tips, Architecture Overview, or Agent-Specific Instructions.

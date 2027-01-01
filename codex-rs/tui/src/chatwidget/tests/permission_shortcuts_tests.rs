@@ -23,7 +23,7 @@ async fn permission_shortcuts_reject_ambiguous_control_bindings() {
         chat.permission_discovery = Some(crate::permission_discovery::PermissionDiscovery::local(
             &chat.config,
         ));
-        let ambiguous = toml::from_str(&format!("[chat]\n{action} = 'ctrl-с'")).unwrap();
+        let ambiguous = toml::from_str(&format!("[chat]\n{action} = 'ctrl-\u{0441}'")).unwrap();
         assert!(crate::keymap::RuntimeKeymap::from_config(&ambiguous).is_err());
         let config = toml::from_str(&format!("[chat]\n{action} = 'alt-y'")).unwrap();
         let runtime = crate::keymap::RuntimeKeymap::from_config(&config).unwrap();
@@ -33,7 +33,7 @@ async fn permission_shortcuts_reject_ambiguous_control_bindings() {
         for base_layout in [Some(('c', KeyModifiers::CONTROL)), None] {
             chat.handle_key_event(KeyEvent {
                 base_layout,
-                ..KeyEvent::new(KeyCode::Char('с'), KeyModifiers::CONTROL)
+                ..KeyEvent::new(KeyCode::Char('\u{0441}'), KeyModifiers::CONTROL)
             });
             assert!(
                 !std::iter::from_fn(|| events.try_recv().ok())

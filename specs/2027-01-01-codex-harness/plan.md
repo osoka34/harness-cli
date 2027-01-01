@@ -1,87 +1,97 @@
-# План реализации Codex Harness
+# Codex Harness implementation plan
 
-[ТЗ v1.0](codex-harness.md) · [Границы подготовки](requirements.md) · [Приёмка](validation.md) · [Решения](decisions.md) · [Дорожная карта](../roadmap.md)
+[Specification v1.0](codex-harness.md) · [Scope](requirements.md) · [Validation](validation.md) · [Decisions](decisions.md) · [Roadmap](../roadmap.md)
 
-**Статус на 1 января 2027.** Этап 0 завершён по критериям приложения B. Этап 1 завершён на тестовом исполнителе. Этапы 2–7 не начинались.
-Исходная ревизия форка `d30bd3268722668e20a6c3257fb2eacfd5cbe697` на `main`.
-По D008 проверены карта форка и воспроизводимость [выборки A/B/C](baseline_fixture.py). [Отчёт](baseline.md) содержит условия сборки, результаты и пропуски. Штатный CLI собран, 50 выбранных тестов контрольной сборки прошли. При повторной проверке сервер Docker ответил через OrbStack. Для измерения KPI требуется отдельная серия агентных задач. Независимая проверка и повторная сверка исправлений завершены. [PR № 1](https://github.com/osoka34/harness-cli/pull/1) объединён в main, база этапа 1 — `c994e19fc7f3f23720ca2e8da2eba9a5a26da6d0`.
+**Status on 1 January 2027.** Stage 0 met the criteria in Appendix B. Stage 1 is complete with a test backend. Stages 2–7 have not started.
+The fork's starting revision on `main` was `d30bd3268722668e20a6c3257fb2eacfd5cbe697`.
+Under D008, we verified the fork map and the reproducibility of the [A/B/C sample](baseline_fixture.py). The [report](baseline.md) records build conditions, results and gaps. The standard CLI built successfully and 50 selected tests passed on the reference build. On retry, the Docker server responded through OrbStack. Measuring KPIs requires a separate series of agent tasks. Independent review and rechecking of the fixes are complete. [PR #1](https://github.com/osoka34/harness-cli/pull/1) merged into `main`, establishing `c994e19fc7f3f23720ca2e8da2eba9a5a26da6d0` as the base for stage 1.
 
-### Передача результатов этапа 0
+### Stage 0 handoff
 
-1. Проверить состав восьми файлов, ссылки, контрольные суммы и воспроизводимость A/B/C.
-2. Открыть PR из `docs/codex-harness-stage-0` в `osoka34/harness-cli:main`. Сверить опубликованную ревизию и состав изменений. Слияние выполняет пользователь.
+1. Check the eight files, links, checksums and reproducibility of A/B/C.
+2. Open a PR from `docs/codex-harness-stage-0` to `osoka34/harness-cli:main`. Verify the published revision and change set. The user handles the merge.
 
-### Выполнение этапа 1
+### Stage 1 implementation
 
-По [D010](decisions.md#d010-отдельный-контроллер-для-симуляции) работаем в `codex-rs/harness`. Для каждой части сначала добавляем тесты. Условия проверки перечислены в [V1](validation.md#v1).
+Under [D010](decisions.md#d010-separate-controller-for-simulation), work in `codex-rs/harness`. Add tests first for each part. [V1](validation.md#v1) lists the test conditions.
 
-1. Готовы [профиль](../../codex-rs/harness/src/profile.rs), [граф и переходы](../../codex-rs/harness/src/graph.rs) отдельной библиотеки в Cargo workspace.
-2. Реализованы [миграция](../../codex-rs/harness/migrations/0001_controller.sql), [писатель и доставка](../../codex-rs/harness/src/store.rs), [симуляция, время и бюджет](../../codex-rs/harness/src/simulation.rs).
-3. Пройдены [сценарии контроллера](../../codex-rs/harness/src/tests.rs) на временной SQLite и [контрольные формулы](../../codex-rs/harness/src/formula_tests.rs) только в тестах.
-4. Независимая проверка и повторная сверка исправлений по [D011](decisions.md#d011-версии-операций-и-синтетическая-интеграция) завершены. [Результаты и ограничения](validation.md#регрессии-симуляции-v1) сохранены. Следующая отдельная итерация — этап 2, снимки и восстановление.
+1. The separate library in the Cargo workspace now includes the [profile](../../codex-rs/harness/src/profile.rs) and [graph and transitions](../../codex-rs/harness/src/graph.rs).
+2. It implements the [migration](../../codex-rs/harness/migrations/0001_controller.sql), [writer and delivery](../../codex-rs/harness/src/store.rs), and [simulation, timing and budget](../../codex-rs/harness/src/simulation.rs).
+3. The [controller scenarios](../../codex-rs/harness/src/tests.rs) passed on temporary SQLite databases. The [reference formulas](../../codex-rs/harness/src/formula_tests.rs) passed in test-only code.
+4. Independent review and verification of the fixes under [D011](decisions.md#d011-operation-versions-and-simulated-integration) are complete. The [results and limitations](validation.md#v1-simulation-regressions) are recorded. Stage 2 will cover snapshots and recovery in a separate iteration.
 
-### Передача результатов этапа 1
+### Stage 1 handoff
 
-1. Повторить проверки и сверить состав коммита с изменениями этапа 1. Применить [D003 проекта](../decisions.md#d003-язык-сообщений-коммитов).
-2. Открыть PR из `feat/codex-harness-stage-1` в `osoka34/harness-cli:main`, проверить ревизию и состав файлов. Слияние выполняет пользователь.
+1. Repeat the checks and compare the commit contents with the stage 1 changes. Apply [project D003](../decisions.md#d003-commit-message-language).
+2. Open a PR from `feat/codex-harness-stage-1` to `osoka34/harness-cli:main` and verify the revision and file list. The user handles the merge.
 
-## От требования к проверке
+[PR #2](https://github.com/osoka34/harness-cli/pull/2) merged into `main`, completing the stage 1 handoff.
 
-Номера R1–R8 совпадают с разделами авторского ТЗ. Столбец «Этапы» указывает, где требование реализуется и проходит основные проверки. Полные контракты, форматы и исключения приведены по ссылкам.
+## Requirements and checks
 
-| Требование | Что должно наблюдаться | Этапы | Приёмка | Решение |
+R1–R8 correspond to the sections of the author's specification. The Stages column shows where each requirement is implemented and receives its main checks. The links provide full contracts, formats and exceptions.
+
+| Requirement | Observable behavior | Stages | Validation | Decision |
 | --- | --- | --- | --- | --- |
-| [R1. Роли и граф](codex-harness.md#1-три-роли-и-главный-агент) | Контроллер распределяет независимые задачи, Main Agent ждёт события без опроса LLM. Зависимая задача стартует с интегрированной базой. | 1, 5 | [V1](validation.md#v1) | D002 |
-| [R2. Изоляция](codex-harness.md#2-контейнеризация-и-git-worktree) | Активная задача получает отдельные worktree и контейнер. Обе реализации останавливаются при потере привязки. VERIFY проходит в чистом окружении. | 3, 5, 6 | [V2](validation.md#v2) | D003 |
-| [R3. Полномочия](codex-harness.md#3-единое-разрешение-на-milestone) | Пользователь видит эффективные границы. Штатный рестарт их сохраняет, отзыв или истечение останавливает доступ. | 1, 4, 6 | [V3](validation.md#v3) | D004 |
-| [R4. Состояние и сбои](codex-harness.md#4-автоматическое-восстановление-и-учёт-состояния) | Из журнала видны фаза, причина остановки и исход действия. Старая попытка не меняет новую. | 1, 2, 5 | [V4](validation.md#v4) | D002, D006 |
-| [R5. Доказательства](codex-harness.md#5-tdd-независимое-ревью-и-формальная-приёмка) | Проверки, замечания и решение относятся к одному кандидату. Обновление целевой ветки сериализовано. | 3, 5 | [V5](validation.md#v5) | D005 |
-| [R6. Checkpoint](codex-harness.md#6-гибридные-checkpoints-и-ограниченные-сессии) | После потери сессии восстанавливаются код, прогресс, доказательства и остатки лимитов. | 1, 2, 5 | [V6](validation.md#v6) | D006 |
-| [R7. Остановка](codex-harness.md#7-stop-policy--приёмка-остановка-и-эскалация) | Блокирующий дефект требует исправления, риск останавливает опасное действие, исчерпание бюджета исключает новые расходы. | 1, 4, 5 | [V7](validation.md#v7) | D005 |
-| [R8. Метрики](codex-harness.md#8-operational-metrics--измерение-работы-harness) | Очищенный журнал воспроизводит четыре KPI, пропуски видны, сбой экспорта не прерывает работу. | 0–1 подготовка, 6–7 интеграция и сравнение | [V8](validation.md#v8) | D007, D009 |
+| [R1. Roles and graph](codex-harness.md#1-three-roles-and-the-main-agent) | The controller assigns independent tasks. The Main Agent waits for events without polling the LLM. A dependent task starts from an integrated base. | 1, 5 | [V1](validation.md#v1) | D002 |
+| [R2. Isolation](codex-harness.md#2-containers-and-git-worktrees) | Each active task has a separate worktree and container. Both backends stop if the binding is lost. VERIFY runs in a clean environment. | 3, 5, 6 | [V2](validation.md#v2) | D003 |
+| [R3. Permissions](codex-harness.md#3-a-single-approval-per-milestone) | The user sees the effective boundaries. A normal restart preserves them. Revocation or expiration ends access. | 1, 4, 6 | [V3](validation.md#v3) | D004 |
+| [R4. State and failures](codex-harness.md#4-automatic-recovery-and-state-tracking) | The log shows the phase, reason for stopping and action outcome. An old attempt cannot change a new one. | 1, 2, 5 | [V4](validation.md#v4) | D002, D006 |
+| [R5. Evidence](codex-harness.md#5-tdd-independent-review-and-formal-acceptance) | Checks, findings and verdict concern the same candidate. Updates to the target branch are serialized. | 3, 5 | [V5](validation.md#v5) | D005 |
+| [R6. Checkpoints](codex-harness.md#6-hybrid-checkpoints-and-bounded-sessions) | Recovery after session loss restores code, progress, evidence and remaining allowances. | 1, 2, 5 | [V6](validation.md#v6) | D006 |
+| [R7. Stopping](codex-harness.md#7-stop-policy--acceptance-stopping-and-escalation) | A blocking defect requires a fix. Risk stops a dangerous action. An exhausted budget prevents further spending. | 1, 4, 5 | [V7](validation.md#v7) | D005 |
+| [R8. Metrics](codex-harness.md#8-operational-metrics--measuring-harness-performance) | The sanitized log reproduces four KPIs. Gaps are visible and export failure does not interrupt work. | 0–1 preparation, 6–7 integration and comparison | [V8](validation.md#v8) | D007, D009 |
 
-## Этапы и условия перехода
+## Stages and exit criteria
 
-Порядок задан [приложением B](codex-harness.md#приложение-b-порядок-реализации-и-сдачи).
-На каждом этапе сначала воспроизвести требуемое поведение тестом, затем реализовать изменение и проверить регрессии. Сохранять diff, ревизию, команды, результаты и ограничения. До этапа 5 использовать управляемые испытания без автономного доступа к проекту.
+[Appendix B](codex-harness.md#appendix-b-implementation-and-delivery-plan) sets the order.
+At each stage, capture the required behavior in a test first, then implement the change and check for regressions. Save the diff, revision, commands, results and limitations. Before stage 5, use controlled tests without autonomous project access.
 
-- [x] **0. Аудит и исходные показатели.** Актуализировать карту ниже на стартовом SHA. Проверить обычный CLI, промпты, авторизацию, ручной Plan, согласование, ревью и возобновление чата. Зафиксировать задачи, начальные деревья, критерии, модель, ресурсы, seed, состояние кеша и формулы. Получить контрольные значения или указать пробелы и запланировать контрольный прогон. Подготовить [V0](validation.md#v0).
-- [x] **1. Контроллер.** На Rust/Tokio собрать минимальный цикл одной задачи с подставным исполнителем и управляемыми часами. Добавить SQLite с миграциями, единственным писателем, ограниченной очередью и транзакцией «состояние + событие + outbox». Проверить DAG, версии переходов, дедупликацию, конкурирующие резервы и дедлайны. Для KPI проверить только формулы на искусственных событиях по приложению B. Сверить [профиль](codex-harness.md#приложение-a-единый-стартовый-профиль) с валидатором.
-- [ ] **2. Сохранение и восстановление.** Соединить технический и смысловой снимки с Git и артефактами. Восстановить Main Agent и воркера с курсором, сверить незаконченные операции до планирования. Условие перехода — пройдены прерывания V4 и V6 на тестовом исполнителе и временном Git-репозитории.
-- [ ] **3. Изоляция.** Проверить B первым. Если необходима существенная переработка, документировать разрыв и реализовать A первым. Закрепить версии клиента, исполнителя и образа. Проверить все операции backend, лимиты, два рабочих места, передачу прав, отсутствие локального запуска при обрыве и доступность чистого слота при полном пуле.
-- [ ] **4. Разрешения.** Реализовать пересечение ограничений и ролевой доступ из § 3, обработку отказов, запрос расширения с разницей прав, отзыв и истечение срока. До реальной автономной нагрузки пройти отрицательные проверки V2 и V3 на выбранном backend. Недоступное обязательное ограничение блокирует запуск.
-- [ ] **5. Полный цикл.** Подключить три роли, операции Main Agent из § 1.3, независимый RED, версионирование тестов, проверку кандидата, политику остановки и очередь интеграции. Сначала пройти одну задачу, затем запустить независимую пару с остановкой одного воркера и проверить зависимую C по [сквозному сценарию](validation.md#сквозной-прогон). Подтвердить локальный итоговый SHA и отсутствие изменений в пользовательской рабочей копии.
-- [ ] **6. Второй backend и наблюдаемость.** Повторить контракт и критические проверки на втором backend. Подключить расчёт четырёх KPI к журналу реальных запусков, экспорт JSONL, OpenTelemetry, Prometheus, Jaeger и Grafana. Подготовить отдельный протокол для A и B, сравнить фактические расходы при прочих равных. Проверить автономную работу без внешнего стека.
-- [ ] **7. Пилот.** После сквозных проверок выполнить согласованную выборку до 20 задач с контролируемыми сбоями. Сравнить с исходными измерениями, меняя по одному фактору. Предъявить [комплект сдачи](validation.md#сдача) и перечислить открытые обязательства.
+- [x] **0. Audit and baseline.** Update the map below at the starting SHA. Check the standard CLI, prompts, authentication, manual Plan mode, approval, review and chat resumption. Record tasks, initial trees, criteria, model, resources, seed, cache state and formulas. Obtain baseline values or identify gaps and plan a baseline run. Prepare [V0](validation.md#v0).
+- [x] **1. Controller.** Build a minimal single-task loop in Rust/Tokio with a test backend and controlled clock. Add SQLite with migrations, a single writer, a bounded queue and a transaction covering state, event and outbox. Check the DAG, transition versions, deduplication, competing reservations and deadlines. For KPIs, test only formulas on synthetic events per Appendix B. Check the [profile](codex-harness.md#appendix-a-default-profile) against the validator.
+- [ ] **2. Persistence and recovery.** Connect technical and semantic snapshots to Git and artifacts. Restore the Main Agent and a worker with their cursors. Reconcile unfinished operations before scheduling. Proceed once V4 and V6 interruption tests pass with a test backend and temporary Git repository.
+- [ ] **3. Isolation.** Check B first. If it requires substantial rework, document the gap and implement A first. Pin client, executor and image versions. Check all backend operations, limits, two workspaces and permission handoff. Verify that disconnection never triggers local execution and that a clean slot remains available when the pool is full.
+- [ ] **4. Permissions.** Implement the intersection of restrictions and role-based access from § 3, denial handling, requests showing changes to permissions, revocation and expiration. Pass the V2 and V3 negative tests on the chosen backend before any real autonomous workload. Block startup if a required restriction is unavailable.
+- [ ] **5. Full cycle.** Connect all three roles, the Main Agent operations from § 1.3, independent RED, test versioning, candidate verification, stop policy and integration queue. Complete one task first. Then run an independent pair, stop one worker and check dependent task C in the [end-to-end run](validation.md#end-to-end-run). Confirm the final local SHA and verify that the user's working copy remains unchanged.
+- [ ] **6. Second backend and observability.** Repeat the contract and critical checks on the second backend. Connect the four KPI calculations to the log of real runs. Add JSONL export, OpenTelemetry, Prometheus, Jaeger and Grafana. Prepare separate records for A and B and compare actual costs under otherwise identical conditions. Verify autonomous operation without the external stack.
+- [ ] **7. Pilot.** After end-to-end checks, run the agreed sample of up to 20 tasks with controlled failures. Compare results with baseline measurements, varying one factor at a time. Present the [deliverables](validation.md#delivery) and list outstanding obligations.
 
-## Карта форка
+## Fork map
 
-Статическая сверка на указанной ревизии. Последняя колонка описывает работу для milestone.
-Присутствие символа в коде не подтверждает прохождение сценария.
+This map reflects a static inspection at the revision above. The last column describes milestone work.
+The presence of a symbol in the code does not establish that the scenario passed.
 
-| Область | Где смотреть в текущем форке | Что проверить или добавить |
+| Area | Where to look in the fork | What to check or add |
 | --- | --- | --- |
-| Запросы к модели | [client.rs](../../codex-rs/core/src/client.rs) — `stream_responses_http`, `stream_responses_websocket` | Резерв бюджета до обращения, сверка расхода и регистрация повторов для обоих транспортов. |
-| Дочерние сессии | [spawn.rs](../../codex-rs/core/src/agent/control/spawn.rs) — `spawn_agent_internal`, `ensure_v2_agent_loaded` | Связать владельца, попытку, роль и окружение. Вспомогательный `spawn_agent` здесь доступен только в тестах. |
-| Ревью | [session/review.rs](../../codex-rs/core/src/session/review.rs) — `spawn_review_thread`, [tasks/review.rs](../../codex-rs/core/src/tasks/review.rs) вызывает `ReviewSpec::prepare` из [spec_review.rs](../../codex-rs/core/src/tools/handlers/spec_review.rs) | Сохранить обычный сценарий. Для milestone разделить проектирование проверок и передачу кандидата. |
-| Регистрация и вызов | [spec_plan.rs](../../codex-rs/core/src/tools/spec_plan.rs) — `build_tool_router`, [registry.rs](../../codex-rs/core/src/tools/registry.rs) — `dispatch_any_with_state`, `with_updated_function_input` | Ограничить набор по роли и проверять фактическое действие, включая вложенные вызовы и изменения аргументов hooks. |
-| Согласование CLI | [spec_workflow.rs](../../codex-rs/core/src/tools/handlers/spec_workflow.rs) — `enabled`, `require_approval`, `ApprovalCheck::check_target` | Проверка активна при определённых условиях для `SessionSource::Cli`. Воркерам нужна самостоятельная проверка политики контроллера. См. D004. |
-| Разрешение на команду | [process_manager.rs](../../codex-rs/core/src/unified_exec/process_manager.rs) — `open_session_with_sandbox`, [orchestrator.rs](../../codex-rs/core/src/tools/orchestrator.rs) — `ToolOrchestrator::run`, [approvals.rs](../../codex-rs/core/src/tools/approvals.rs) — `Session::request_approval` | Согласование спеки сохраняет отдельную проверку команды. В зависимости от политики возможны разрешение, дополнительный запрос или запрет до исполнения. |
-| Выбор окружения | [context.rs](../../codex-rs/core/src/tools/context.rs) — `ToolEnvironments`, [turn_context.rs](../../codex-rs/core/src/session/turn_context.rs) — `TurnEnvironment`, [environment_selection.rs](../../codex-rs/core/src/environment_selection.rs) — `TurnEnvironmentSnapshot::resolve_env`, `select_for_child` | Проверять привязку к попытке даже при одном окружении. При делегировании и восстановлении потеря выбранной среды должна завершать вызов ошибкой. |
-| Канал и команды | [client_transport.rs](../../codex-rs/exec-server/src/client_transport.rs) — `connect_stdio_command`, [client.rs](../../codex-rs/exec-server/src/client.rs) — `ExecServerClient`, `start_process`, [протокол](../../codex-rs/exec-server/README.md#lifecycle) | Сверить stdio с контейнером и конкретной сборкой. Проверять статус долгой операции после обрыва. Учитывать доступность сохранённой сессии и вывода. |
-| Файлы и патчи | [remote_file_system.rs](../../codex-rs/exec-server/src/remote_file_system.rs) и [file_system_handler.rs](../../codex-rs/exec-server/src/server/file_system_handler.rs) — `write_file_checked`, [apply_patch.rs](../../codex-rs/core/src/tools/handlers/apply_patch.rs) — `ApplyPatchHandler` | На обеих сторонах проверить маршруты чтения, записи и патчей, защиту тестов и служебных файлов. |
-| Compaction | [session/turn.rs](../../codex-rs/core/src/session/turn.rs) — `run_auto_compact` выбирает [TokenBudget](../../codex-rs/core/src/compact_token_budget.rs), [Remote V2](../../codex-rs/core/src/compact_remote_v2.rs) или [локальное сжатие](../../codex-rs/core/src/compact.rs). Ручной путь в [tasks/compact.rs](../../codex-rs/core/src/tasks/compact.rs) | Проверить сохранение снимка перед сжатием или заменой окна на каждом пути. |
-| Resume | [thread_manager.rs](../../codex-rs/core/src/thread_manager.rs) — `resume_thread_with_history` | При старте сверить операции, расход, права и Git независимо от истории чата. |
-| Телеметрия | [otel_init.rs](../../codex-rs/core/src/otel_init.rs) — `build_provider` | Связать попытки и операции, ограничить очередь экспорта. Воспроизвести KPI из SQLite при отключённом экспортере. |
+| Model requests | [client.rs](../../codex-rs/core/src/client.rs) — `stream_responses_http`, `stream_responses_websocket` | Reserve budget before a request, reconcile usage and log retries for both transports. |
+| Child sessions | [spawn.rs](../../codex-rs/core/src/agent/control/spawn.rs) — `spawn_agent_internal`, `ensure_v2_agent_loaded` | Link owner, attempt, role and environment. The `spawn_agent` helper here is available only in tests. |
+| Review | [session/review.rs](../../codex-rs/core/src/session/review.rs) — `spawn_review_thread`, [tasks/review.rs](../../codex-rs/core/src/tasks/review.rs) calls `ReviewSpec::prepare` from [spec_review.rs](../../codex-rs/core/src/tools/handlers/spec_review.rs) | Preserve the standard workflow. For milestones, separate test design from candidate handoff. |
+| Registration and invocation | [spec_plan.rs](../../codex-rs/core/src/tools/spec_plan.rs) — `build_tool_router`, [registry.rs](../../codex-rs/core/src/tools/registry.rs) — `dispatch_any_with_state`, `with_updated_function_input` | Restrict tools by role and check the actual action, including nested calls and argument changes by hooks. |
+| CLI approval | [spec_workflow.rs](../../codex-rs/core/src/tools/handlers/spec_workflow.rs) — `enabled`, `require_approval`, `ApprovalCheck::check_target` | The check applies under specific conditions for `SessionSource::Cli`. Workers need a separate check against controller policy. See D004. |
+| Command approval | [process_manager.rs](../../codex-rs/core/src/unified_exec/process_manager.rs) — `open_session_with_sandbox`, [orchestrator.rs](../../codex-rs/core/src/tools/orchestrator.rs) — `ToolOrchestrator::run`, [approvals.rs](../../codex-rs/core/src/tools/approvals.rs) — `Session::request_approval` | Specification approval leaves a separate command check in place. Depending on policy, the command may be allowed, require another prompt or be denied before execution. |
+| Environment selection | [context.rs](../../codex-rs/core/src/tools/context.rs) — `ToolEnvironments`, [turn_context.rs](../../codex-rs/core/src/session/turn_context.rs) — `TurnEnvironment`, [environment_selection.rs](../../codex-rs/core/src/environment_selection.rs) — `TurnEnvironmentSnapshot::resolve_env`, `select_for_child` | Check the attempt binding even with one environment. Losing the selected environment during delegation or recovery must fail the call. |
+| Transport and commands | [client_transport.rs](../../codex-rs/exec-server/src/client_transport.rs) — `connect_stdio_command`, [client.rs](../../codex-rs/exec-server/src/client.rs) — `ExecServerClient`, `start_process`, [protocol](../../codex-rs/exec-server/README.md#lifecycle) | Check stdio with the container and specific build. Check the status of long operations after a disconnect. Account for the availability of the saved session and output. |
+| Files and patches | [remote_file_system.rs](../../codex-rs/exec-server/src/remote_file_system.rs) and [file_system_handler.rs](../../codex-rs/exec-server/src/server/file_system_handler.rs) — `write_file_checked`, [apply_patch.rs](../../codex-rs/core/src/tools/handlers/apply_patch.rs) — `ApplyPatchHandler` | On both sides, check read, write and patch paths and protection of tests and internal files. |
+| Compaction | [session/turn.rs](../../codex-rs/core/src/session/turn.rs) — `run_auto_compact` selects [TokenBudget](../../codex-rs/core/src/compact_token_budget.rs), [Remote V2](../../codex-rs/core/src/compact_remote_v2.rs) or [local compaction](../../codex-rs/core/src/compact.rs). The manual path is in [tasks/compact.rs](../../codex-rs/core/src/tasks/compact.rs) | Check that every path saves a snapshot before compaction or replacement of the context window. |
+| Resume | [thread_manager.rs](../../codex-rs/core/src/thread_manager.rs) — `resume_thread_with_history` | Reconcile operations, usage, permissions and Git on startup independently of chat history. |
+| Telemetry | [otel_init.rs](../../codex-rs/core/src/otel_init.rs) — `build_provider` | Link attempts to operations and bound the export queue. Reproduce KPIs from SQLite with the exporter disabled. |
 
-## Что уточнить перед соответствующим этапом
+## Open questions by stage
 
-| Когда | Что предстоит определить | На что влияет |
+| When | What to determine | What it affects |
 | --- | --- | --- |
-| До сравнения с пилотом | Профиль модели, доступные измерения, тарифы и условия разрешённого контрольного прогона на выборке V0 | Сопоставимость исходных и итоговых чисел |
-| Перед подключением реального исполнения | Форма явного включения, место локальной БД и артефактов, срок хранения и доступ к чувствительным доказательствам | Конфигурация, миграции и очистка |
-| 3 | Возможность защитить служебный файл worktree, подтвердить лимиты и выполнить передачу прав. Нужен ли независимый раннер долгих операций | При отсутствии гарантий использовать предусмотренные ТЗ экспорт снимка, пересоздание контейнера или явное прерывание |
-| 4–5 | Конкретные пути, сеть, срок, бюджет, обязательные ручные проверки и допустимость локальной интеграции для прогона | Состав разового согласования. До него параметры приложения A остаются примером |
-| Перед A | Доступный доверенный шлюз либо ограниченная временная авторизация модели | Возможность выполнить A без передачи секретов дочерним процессам |
+| Before comparing with the pilot | Model profile, available measurements, prices and conditions for an authorized baseline run on sample V0 | Comparability of baseline and final figures |
+| Before connecting real execution | How users opt in, where to store the local database and artifacts, how long to retain them and who can access sensitive evidence | Configuration, migrations and cleanup |
+| 3 | Can we protect the worktree metadata file, confirm limits and transfer permissions? Do long operations need an independent runner? | If guarantees are unavailable, export a snapshot, recreate the container or explicitly interrupt execution as specified |
+| 4–5 | Specific paths, network access, expiration, budget, mandatory manual checks and permission for local integration during the run | Scope of one-time approval. Until approval, Appendix A settings remain examples |
+| Before A | Available trusted gateway or limited, temporary model authorization | Whether A can run without passing secrets to child processes |
 
-Возможные способы запуска и числовые настройки не зафиксированы как новые требования. Конвертер MOEX L3 служит примером проверяемого поведения и в объём реализации не входит.
+Possible launch methods and numeric settings remain open. The MOEX L3 converter illustrates testable behavior and falls outside the implementation scope.
+
+## Repository language migration
+
+1. Translate specifications and project documentation under [project D004](../decisions.md#d004-english-repository-content). Keep source attribution, decisions, open items and verification evidence.
+2. Update prompts, UI labels, tests and references together. Keep chat and dynamic approval summaries in the user's language.
+3. Check repository text, anchors, configuration samples and affected tests. Stage 2 stays on hold.
+
+Completed on 1 January 2027. The translated specification and test profile passed the [repository language checks](validation.md#repository-language-checks). Stage 2 remains pending.

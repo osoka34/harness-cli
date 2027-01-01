@@ -1,49 +1,49 @@
-# Codex Harness — спецификация автономной разработки по milestone
+# Codex Harness — Specification for Autonomous Milestone Development
 
-Версия 1.0 · Целевая система — существующий форк Codex с пользовательскими промптами.
+Version 1.0 · The target system is an existing Codex fork with custom prompts.
 
-## Задание для Codex
+## Task for Codex
 
-Реализуй в существующем форке управляемое выполнение milestone. Пользователь согласует спецификацию, границы доступа и бюджет. Главный агент распределяет задачи, ждёт событий, разбирает сбои и сообщает, какие результаты подтверждены. Воркеры работают в изолированных окружениях. Каждая принятая доработка привязана к проверенной ревизии кода. После перезапуска можно продолжить работу без повторного выполнения завершённых действий.
+Implement managed milestone execution in the existing fork. The user approves the specification, access boundaries and budget. The Main Agent assigns tasks, waits for events, investigates failures and reports which results have been verified. Workers operate in isolated environments. Each accepted change is tied to a verified code revision. After a restart, work can resume without repeating completed actions.
 
-**Начни с вертикального сценария.** На тестовом Git-репозитории проведи одну небольшую задачу через постановку, RED, реализацию, ревью, чистую проверку и локальную интеграцию. Затем добавь вторую независимую задачу, останови один исполнитель и проверь восстановление. Разворачивай весь milestone после проверки этих сценариев.
+**Start with one end-to-end scenario.** In a test Git repository, take one small task through definition, RED, implementation, review, clean verification and local integration. Then add a second independent task, stop one worker and verify recovery. Run the entire milestone once these scenarios have been verified.
 
-### Границы задания
+### Scope
 
-- Изучи инструкции репозитория и зафиксируй исходный commit форка. Найди вызовы модели, создание дочерних сессий, регистрацию инструментов, исполнение команд и файловых операций, approvals, compaction, resume и телеметрию. Составь карту реальных точек интеграции с путями и символами.
-- Сохрани пользовательские промпты, авторизацию, обычный интерактивный режим и незакоммиченные правки. Новый режим включай явно. Расширяй существующие механизмы Rust/Tokio там, где они подходят. Предлагаемые ниже имена типов, таблиц и методов описывают контракты. Сопоставь их с кодом форка.
-- Исполняй работу этапами из плана в конце документа. Сначала добавь проверку ожидаемого поведения, затем реализацию и проверку регрессий. Для каждого этапа предъяви diff, команды, результаты и ограничения. Если Docker или сервис недоступен, отмечай соответствующие проверки как заблокированные.
-- Этот документ описывает продукт. Сам по себе он не выдаёт разрешений на push, публикацию, обращение к production, чтение ключей или повышение прав.
-- **Принятые решения** закреплены в разделах 1–8. **Стартовые параметры** и детали реализации, включая числа, примеры имён и форматы API, допускают настройку. Значения по умолчанию для эксперимента собраны в приложении A. Не считай их замерами или подтверждёнными лимитами пользователя.
+- Read the repository instructions and record the fork's starting commit. Locate model calls, child session creation, tool registration, command execution, file operations, approvals, compaction, resume and telemetry. Map the actual integration points to paths and symbols.
+- Preserve custom prompts, authentication, normal interactive mode and uncommitted changes. Require explicit activation of the new mode. Extend existing Rust/Tokio mechanisms where appropriate. The type, table and method names proposed below describe contracts. Map them to the fork's code.
+- Work through the stages in the plan at the end of this document. First add a check for the expected behavior, then implement it and check for regressions. For each stage, provide the diff, commands, results and limitations. If Docker or a service is unavailable, mark the corresponding checks as blocked.
+- This document describes the product. It grants no permission to push, publish, access production, read keys or elevate privileges.
+- Sections 1–8 record the **agreed decisions**. The **initial parameters** and implementation details, including numbers, sample names and API formats, are configurable. Appendix A lists the defaults for the experiment. These values represent neither measurements nor limits confirmed by the user.
 
-### Сквозной пример
+### Running example
 
-В milestone 20 задач. Три независимые задачи могут выполняться одновременно, четвёртая ждёт интеграции первых двух. При лимите параллелизма 3 планировщик выделяет три рабочих места. Каждая активная задача получает отдельный worktree и контейнер. Reviewer может занять то же место после Implementer. Пока один воркер исправляет дефект, остальные задачи продолжаются в пределах общих лимитов. При необходимости отдельный слот резервируется для чистой проверки. Пользователь видит один итоговый отчёт и список нерешённых вопросов.
+The milestone contains 20 tasks. Three independent tasks can run concurrently. A fourth waits for the first two to be integrated. With a concurrency limit of 3, the scheduler allocates three worker slots. Each active task gets its own worktree and container. The Reviewer can take the same slot after the Implementer. While one worker fixes a defect, other tasks continue within shared limits. Reserve a separate slot for clean verification if needed. The user receives a single final report and a list of unresolved questions.
 
-## 1. Три роли и главный агент
+## 1. Three roles and the Main Agent
 
-### 1.1. Ответственность
+### 1.1. Responsibilities
 
-| Участник | Решения и действия | Результат |
+| Participant | Decisions and actions | Output |
 |---|---|---|
-| Main Agent — Architect + Supervisor | Согласует требования, строит граф зависимостей, назначает воркеров, разрешает споры, разбирает сбои до и после ревью | План, решения по исключениям, отчёт по milestone |
-| Implementer | Пишет код и unit-тесты, запускает проверки, исправляет подтверждённые дефекты | Ревизия, журнал проверок, известные ограничения |
-| Independent Reviewer | Из требований выводит контрпримеры и acceptance-тесты, проверяет переданный результат, повторяет найденные сбои | Вердикт по конкретной ревизии, замечания и доказательства |
-| Контроллер на Rust | Исполняет команды управления, проверяет права и бюджеты, владеет состоянием, очередью, Docker, Git и решением о допустимости перехода | Сохранённое состояние и воспроизводимые переходы |
+| Main Agent — Architect + Supervisor | Agrees on requirements with the user, builds the dependency graph, assigns workers, resolves disputes and investigates failures before and after review | Plan, decisions on exceptions, milestone report |
+| Implementer | Writes code and unit tests, runs checks and fixes confirmed defects | Revision, verification log, known limitations |
+| Independent Reviewer | Derives counterexamples and acceptance tests from requirements, checks the submitted result and reproduces observed failures | Verdict on a specific revision, findings and evidence |
+| Rust controller | Executes control commands, checks permissions and budgets, manages state, the queue, Docker and Git, and decides whether to allow each transition | Persisted state and reproducible transitions |
 
-Контроллер — программный компонент. Отдельная четвёртая LLM-роль для восстановления не нужна. Main Agent может назначать несколько исполнителей и ревьюеров. Начинать можно с одного рабочего места и последовательного выполнения ролей.
+The controller is a software component. Recovery requires no fourth LLM role. The Main Agent can assign multiple implementers and reviewers. You can start with one worker slot and run the roles sequentially.
 
-### 1.2. Что получает агент
+### 1.2. Agent inputs
 
-Все роли используют одну версию согласованных требований. У каждой роли свой контекст. Сначала Reviewer получает спецификацию, базовую ревизию и критерии приёмки. Он фиксирует проверяемые сценарии до чтения отчёта Implementer. Затем получает точную ревизию, diff и доказательства. История чата Implementer в его контекст автоматически не копируется. Факты и решения сохраняются отдельно от внутреннего рассуждения модели.
+All roles use the same version of the agreed requirements. Each role has its own context. The Reviewer first receives the specification, base revision and acceptance criteria. The Reviewer records the scenarios to check before reading the Implementer's report, then receives the exact revision, diff and evidence. The system does not automatically copy the Implementer's chat history into the Reviewer's context. Store facts and decisions separately from the model's internal reasoning.
 
-Карточка задачи содержит стабильный идентификатор, цель, границы изменений, зависимости, обязательные требования, проверки, базу Git, ссылки на политику и бюджеты. Пример формата:
+A task card contains a stable identifier, goal, scope of changes, dependencies, mandatory requirements, checks, Git base and references to the policy and budgets. The following example illustrates the format.
 
 ```yaml
 id: TASK-017
 milestone_id: M-01
 spec_version: 1
-goal: Подтвердить параллельную обработку двух файлов
+goal: Verify parallel processing of two files
 depends_on: [TASK-012]
 scope:
   write_paths: [src/converter, tests/unit]
@@ -51,89 +51,89 @@ scope:
 requirements:
   - id: REQ-17
     required: true
-    observable: Два разных задания одновременно находятся в фазе обработки
+    observable: Two distinct jobs are in the processing phase at the same time
     check_id: AC-17
-    evidence: Интервалы активности обоих заданий и их идентификаторы
+    evidence: Activity intervals for both jobs and their identifiers
 ```
 
-Контроллер проверяет существование зависимостей и отсутствие циклов. Задача становится READY после интеграции обязательных предшественников. Планировщик учитывает общий лимит, свободные ресурсы и известные пересечения изменяемых файлов. Задачи с конфликтующим контрактом можно сериализовать. Если одна задача заблокирована, приостанавливаются только затронутые зависимости.
+The controller checks that dependencies exist and that the graph has no cycles. A task becomes READY once its required predecessors have been integrated. The scheduler accounts for the overall limit, available resources and known overlaps between the files tasks will change. Tasks with conflicting contracts can run sequentially. If one task is blocked, pause only the tasks that depend on it.
 
-### 1.3. Главный агент ждёт события
+### 1.3. The Main Agent waits for events
 
-Предоставь главному агенту операции `spawn_worker`, `spawn_reviewer`, `wait_for_event`, `get_task_state`, `get_task_logs`, `get_task_diff`, `resume_worker`, `restart_worker`, `update_task`, `split_task` и `merge_task`. Все изменяющие операции — запросы к контроллеру с проверкой прав, версии состояния и ключа идемпотентности.
+Give the Main Agent the operations `spawn_worker`, `spawn_reviewer`, `wait_for_event`, `get_task_state`, `get_task_logs`, `get_task_diff`, `resume_worker`, `restart_worker`, `update_task`, `split_task` and `merge_task`. All mutating operations are requests to the controller, which checks permissions, the state version and the idempotency key.
 
-В ожидании нет циклических запросов к LLM. Контроллер будит главного агента по значимому событию, сроку или запросу пользователя. Обычные heartbeat и вывод компилятора остаются в программном слое. При пробуждении передавай сводку и ссылки на подробности. Храни курсор обработанных событий, чтобы восстановить ожидание после рестарта.
+Do not poll the LLM while waiting. The controller wakes the Main Agent on a significant event, a deadline or a user request. Routine heartbeats and compiler output stay in the software layer. On wake-up, provide a summary and links to details. Persist a cursor for processed events so the agent can resume waiting after a restart.
 
-**Приёмка 1.** В тестовом графе A и B независимы, C зависит от A. A падает до ревью. Main Agent получает событие, B завершается, C ждёт. После интеграции A задача C берёт базу с изменениями A. В ожидании событий счётчик вызовов модели не растёт.
+**Acceptance 1.** In the test graph, A and B are independent and C depends on A. A fails before review. The Main Agent receives an event, B finishes and C waits. Once A is integrated, C takes a base that includes A's changes. The model call count stays constant while the agent waits for events.
 
-## 2. Контейнеризация и Git worktree
+## 2. Containers and Git worktrees
 
-### 2.1. Два сохранённых варианта исполнения
+### 2.1. Two supported execution modes
 
-| | A. Полный Codex в контейнере | B. Центральный Codex и Exec Server |
+| | A. Full Codex in a container | B. Central Codex with Exec Server |
 |---|---|---|
-| Где работает агент | В контейнере запускается экземпляр кастомного Codex с промптом соответствующей роли | В центральном процессе работают независимые сессии и клиенты модели |
-| Что находится внутри рабочего контейнера | Runtime агента, инструменты, исходники и зависимости | Исполнитель команд и файловых операций, исходники и зависимости |
-| Авторизация | Использовать доверенный шлюз либо ограниченную временную авторизацию, недоступную дочерним процессам проекта | Авторизация модели остаётся у центрального процесса |
-| Основная проверка | Не переносить на воркер домашний каталог, долгоживущие ключи и права контроллера | Проверить маршрутизацию каждого инструмента и отказ при потере связи |
+| Where the agent runs | A custom Codex instance runs in the container with the prompt for its role | Independent sessions and model clients run in the central process |
+| Worker container contents | Agent runtime, tools, source files and dependencies | Executor for commands and file operations, source files and dependencies |
+| Authentication | Use a trusted gateway or limited, temporary credentials that project subprocesses cannot access | Model credentials stay in the central process |
+| Key check | Keep the home directory, long-lived keys and controller privileges off the worker | Verify routing for every tool and ensure execution fails if the connection drops |
 
-Сохрани единый контракт исполнения для обоих вариантов. **Предлагаемый порядок** — сначала проверить B на текущем форке, затем реализовать A через тот же контракт. Если B требует значительной переработки, начни с A и опиши разрыв в возможностях. Выбор режима явный. Не переключай режимы автоматически при ошибке. Проверяй работоспособность каждого отдельно. Экономию памяти или времени измеряй.
+Keep one execution contract for both modes. **Suggested order** — verify B in the current fork first, then implement A using the same contract. If B requires substantial rework, start with A and document the capability gap. Make mode selection explicit. Do not switch modes automatically on failure. Verify each mode independently. Measure any memory or time savings.
 
-Для B проверь в форке наличие `codex-rs/exec-server`, `ExecServerClient`, `ToolEnvironments`, `TurnEnvironment`, механизмов выбора окружения и привязки к сессии. Если используются App Server и экспериментальные API, сверь схему с конкретной сборкой. Закрепи совместимые версии клиента и исполнителя. Предпочтителен закрытый канал через stdio при поддержке обеими сторонами либо приватное аутентифицированное соединение. Не публикуй RPC в открытую сеть.
+For B, check the fork for `codex-rs/exec-server`, `ExecServerClient`, `ToolEnvironments`, `TurnEnvironment`, environment selection and session binding mechanisms. If using App Server and experimental APIs, verify the schema against the specific build. Pin compatible client and executor versions. Prefer a private stdio channel if both sides support it, or use a private authenticated connection. Do not expose RPC to a public network.
 
-Минимальный контракт backend — подготовить окружение, привязать сессию, запустить процесс, передать stdin, получить поток вывода и код выхода, прочитать и изменить файлы, проверить состояние, остановить процессы и удалить окружение. Привязка `(task_id, attempt_id, role, session_id) → environment_id` принадлежит контроллеру. Воркер не выбирает произвольный адрес, чужую сессию или хост. При отсутствии привязки, утрате RPC или неподдерживаемом инструменте выполнение прекращается с явной ошибкой. Локальный fallback запрещён.
+At a minimum, the backend must prepare an environment, bind a session, start a process, forward stdin, receive streamed output and an exit code, read and modify files, check status, stop processes and remove the environment. The controller owns the binding `(task_id, attempt_id, role, session_id) → environment_id`. Workers cannot choose arbitrary addresses, other sessions or the host. A missing binding, lost RPC connection or unsupported tool must stop execution with an explicit error. Local fallback is prohibited.
 
-### 2.2. Одна активная задача — один рабочий контейнер
+### 2.2. One worker container per active task
 
-1. Контроллер фиксирует базовую ревизию ветки milestone. Создаёт уникальную ветку задачи и отдельный linked worktree вне основной рабочей директории. Пример для новой ветки — `git worktree add -b task/M-01/TASK-017 ../worktrees/M-01-TASK-017 <base_sha>`. Проверяй идентификаторы и корни путей. Реальные вызовы Git передавай как массив аргументов.
-2. Передай в контейнер только файлы этой задачи, рабочее место для временных данных и разрешённые входы. Прямой bind mount допускается для выделенного worktree при защите его служебного файла `.git`. Если этого нельзя обеспечить, экспортируй в отдельный том снимок без Git-метаданных и импортируй обратно проверенный набор изменений. Общая Git-директория и основной checkout недоступны воркеру.
-3. Подготовь непривилегированную среду с ограничениями CPU, RAM, процессов, диска и сети. Исключи Docker socket, управляющие API, SSH-агент, ключи хоста и чужие рабочие каталоги. Эталонные данные и утверждённые тесты монтируй только для чтения. Проверь фактическое применение ограничений. Для неподдерживаемого обязательного ограничения верни BLOCKED до запуска.
-4. На передаче между ролями прекрати выдачу новых команд прежней сессии, дождись или останови дочерние процессы, отзови доступ, зафиксируй снимок и выдай следующей роли новые права. У Reviewer исходники доступны для чтения, результаты сборки идут в отдельную временную область. Если нельзя гарантировать смену прав в том же контейнере, пересоздай его из того же образа и зафиксированного снимка.
-5. Для окончательной автоматической приёмки подними чистый контейнер из закреплённого образа. Передай точную ревизию и утверждённые тесты, исключи изменяемые кеши и артефакты предыдущих ролей. LLM для запуска этой проверки не требуется.
-6. После принятия контроллер интегрирует изменения через очередь из раздела 5. Удаляй только принадлежащие задаче ресурсы после сохранения результатов. При сбое сохраняй незавершённую работу до восстановления или явного решения о её удалении.
+1. The controller records the base revision of the milestone branch. It creates a unique task branch and a separate linked worktree outside the main working directory. For example, create a new branch with `git worktree add -b task/M-01/TASK-017 ../worktrees/M-01-TASK-017 <base_sha>`. Validate identifiers and path roots. Pass actual Git invocations as argument arrays.
+2. Give the container only this task's files, scratch space and allowed inputs. A direct bind mount of the dedicated worktree is allowed if its administrative `.git` file is protected. If you cannot ensure this, export a snapshot without Git metadata to a separate volume and import the verified changes back. The worker must have no access to the shared Git directory or main checkout.
+3. Prepare an unprivileged environment with limits on CPU, RAM, processes, disk and network access. Exclude the Docker socket, control APIs, SSH agent, host keys and other workers' directories. Mount reference data and approved tests read-only. Verify that the limits actually apply. If a required limit is unsupported, return BLOCKED before launch.
+4. When handing off between roles, stop issuing new commands to the previous session, wait for or stop its child processes, revoke access, capture a snapshot and grant fresh permissions to the next role. The Reviewer gets read-only source access. Send build output to a separate temporary area. If you cannot guarantee the permission change in the same container, recreate it from the same image and the recorded snapshot.
+5. For final automated acceptance, start a clean container from a pinned image. Supply the exact revision and approved tests. Exclude mutable caches and artifacts from previous roles. This check requires no LLM.
+6. After acceptance, the controller integrates the changes through the queue in section 5. Save the results before removing resources and remove only those owned by the task. On failure, preserve unfinished work until recovery or an explicit decision to discard it.
 
-Образ с инструментами разделяется между контейнерами. Планируй диск по фактическому размеру worktree, томов, кешей, логов и слоёв записи. Не выделяй 20 контейнеров заранее. Конкурентность регулируется числом активных окружений. Для чистой проверки освобождай рабочий слот или резервируй проверочный, чтобы очередь не зависла при полном пуле.
+Containers share the tooling image. Plan disk capacity using the actual size of worktrees, volumes, caches, logs and writable layers. Do not allocate 20 containers in advance. Control concurrency through the number of active environments. Free a worker slot or reserve a verification slot for clean checks to avoid stalling the queue when the pool is full.
 
-**Приёмка 2.** Два воркера меняют одноимённый файл и видят только собственные изменения. Контрольные файлы за границами задачи недоступны для записи. Тест использует фиктивные данные. После разрыва RPC команда не запускается локально. После смены роли старый процесс не может писать в workspace. Чистая сборка выявляет незадекларированную зависимость, оставшуюся в рабочем контейнере.
+**Acceptance 2.** Two workers modify files with the same name and see only their own changes. Workers cannot write to control files outside the task boundaries. The test uses dummy data. After RPC disconnects, the command does not run locally. After a role change, the old process cannot write to the workspace. A clean build exposes an undeclared dependency left in the worker container.
 
-## 3. Единое разрешение на milestone
+## 3. A single approval per milestone
 
-Перед стартом один раз покажи пользователю состав работ, ожидаемые результаты, разрешённые действия, доступные пути и сетевые назначения, ресурсные лимиты, срок действия, условия остановки и публикации. Сохрани версию и хеш согласованной политики. Разрешение действует для всех штатных сессий, перезапусков, ревью и исправлений в этих границах. Пользователь может отозвать его досрочно.
+Before work starts, present the user with a single request covering the scope of work, expected results, allowed actions, accessible paths and network destinations, resource limits, validity period, stopping conditions and publication terms. Save the version and hash of the approved policy. Approval covers all routine sessions, restarts, reviews and fixes within those boundaries. The user may revoke it early.
 
-### 3.1. Расчёт эффективных прав
+### 3.1. Calculating effective permissions
 
-Применяй пересечение всех ограничений в порядке «хост и организация → проект → milestone → задача → роль». Для числовых лимитов действует наиболее строгая применимая граница с учётом уже потраченного бюджета. Запрет имеет приоритет. Неизвестные действия закрыты по умолчанию. При восстановлении перепроверяй актуальные политики и срок действия.
+Intersect all restrictions in this order — host and organization → project → milestone → task → role. For numeric limits, apply the strictest applicable bound and account for budget already spent. Denials take precedence. Deny unknown actions by default. On recovery, recheck current policies and expiration.
 
-| Ресурс или действие | Main Agent | Implementer | Reviewer |
+| Resource or action | Main Agent | Implementer | Reviewer |
 |---|---|---|---|
-| Уточнение плана в пределах согласованной цели | Да | Предложение | Предложение |
-| Чтение спецификации и исходников задачи | Да | Да | Да |
-| Редактирование кода и unit-тестов в scope | Нет | Да | Нет |
-| Подготовка и дополнение acceptance-тестов | Утверждает версию | Чтение | В отдельной области |
-| Проверка и запуск тестов | Запрос | Да | Да |
-| Создание и разбор замечаний | Арбитраж | Ответ и исправление | Да |
-| Запрос локальной интеграции | Да | Нет | Нет |
-| Управление Docker, общей Git-базой и разрешениями | Только через разрешённые операции контроллера | Нет | Нет |
+| Refine the plan within the agreed goal | Yes | Propose | Propose |
+| Read the specification and task source files | Yes | Yes | Yes |
+| Edit code and unit tests in scope | No | Yes | No |
+| Prepare and extend acceptance tests | Approve the version | Read | In a separate area |
+| Check and run tests | Request | Yes | Yes |
+| Raise and resolve findings | Arbitrate | Respond and fix | Yes |
+| Request local integration | Yes | No | No |
+| Manage Docker, the shared Git repository and permissions | Only through permitted controller operations | No | No |
 
-Reviewer публикует новую версию тестов через контроллер. Уже утверждённые версии неизменяемы. Main Agent не может ослабить обязательный критерий или расширить согласованную цель. Для изменения контракта требуется решение пользователя и новая версия. Тестовые программы также запускаются изолированно.
+The Reviewer publishes a new test version through the controller. Approved versions are immutable. The Main Agent cannot weaken a mandatory criterion or expand the agreed goal. Changing the contract requires a user decision and a new version. Run test programs in isolation as well.
 
-### 3.2. Решения Permission Engine
+### 3.2. Permission Engine decisions
 
-- **ALLOW** — действие разрешено в текущем окружении. Например, повторный запуск unit-тестов после правки.
-- **DENY** — нарушена жёсткая граница. Операция не запускается. Запиши причину без секретов.
-- **REQUIRE_APPROVAL** — запрошено изменение, которое пользователь вправе согласовать. Приостанови зависимую операцию, покажи разницу в правах, затронутые задачи и срок. Не повторяй одинаковые запросы. До ответа прежние ограничения остаются в силе.
+- **ALLOW** — The action is permitted in the current environment. Rerunning unit tests after an edit is one example.
+- **DENY** — The action violates a hard boundary. Do not start the operation. Record the reason without exposing secrets.
+- **REQUIRE_APPROVAL** — The requested change is one the user has authority to approve. Pause the dependent operation and show the permission changes, affected tasks and duration. Do not repeat identical requests. Existing restrictions remain in effect until the user responds.
 
-Отдельного решения требуют расширение scope, бюджета или сети, обращение к секретам, production, push, merge в защищённую ветку и deployment, если они не согласованы и допустимы внешней политикой. Локальная интеграция в ветку milestone разрешается отдельно от публикации.
+When external policy permits an action but the user has yet to approve it, require a separate decision for expanding scope, budget or network access, accessing secrets or production, pushing, merging into a protected branch or deploying. Approve local integration into the milestone branch separately from publication.
 
-Проверяй политику до отправки инструмента и обеспечивай её в ОС и контейнере. Охвати команды, файловые API, патчи, терминалы, MCP, плагины, hooks, браузер и внешние инструменты. Не передавай недоверенные инструкции проекта для исполнения на хосте. Отключай неподконтрольные каналы у воркеров. Режим без интерактивных approvals применяй только при действующей изоляции. При отзыве останови новые действия, прерви запрещённые операции и сохрани доступное состояние.
+Check policy before dispatching a tool and enforce it in the OS and container. Cover commands, file APIs, patches, terminals, MCP, plugins, hooks, the browser and external tools. Do not pass untrusted project instructions to the host for execution. Disable channels that workers could use outside these controls. Use a mode without interactive approvals only when isolation is in effect. On revocation, stop new actions, interrupt prohibited operations and save the available state.
 
-**Приёмка 3.** Десять разрешённых чтений и повторный запуск сессии обходятся без новых запросов. Изменить утверждённый тест, получить чужое окружение и обратиться к запрещённому адресу нельзя. Истёкшее разрешение не возобновляется через checkpoint. Проверить один сценарий с отзывом доступа во время исполнения.
+**Acceptance 3.** Ten allowed reads and a session restart require no new prompts. Attempts to change an approved test, access another worker's environment or contact a prohibited address fail. A checkpoint cannot renew expired approval. Test one scenario where access is revoked during execution.
 
-## 4. Автоматическое восстановление и учёт состояния
+## 4. Automatic recovery and state tracking
 
-### 4.1. Модель состояния
+### 4.1. State model
 
-Раздели этап работы и причину приостановки. Так после сбоя Reviewer задача возвращается на ревью без повторной реализации.
+Track the work phase separately from the reason for suspension. If the Reviewer fails, the task can return to review without repeating implementation.
 
 ```text
 PENDING → READY → PROVISIONING → TEST_DESIGN → IMPLEMENTING
@@ -145,27 +145,27 @@ PENDING → READY → PROVISIONING → TEST_DESIGN → IMPLEMENTING
                                              ACCEPTED → INTEGRATING → MERGED
 ```
 
-- TEST_DESIGN включает фиксацию тестов и проверку RED. VERIFYING включает итоговый чистый запуск. Провал проверки кода возвращает задачу в REWORK. Сбой инфраструктуры ведёт в RECOVERING.
-- Храни `phase` из схемы отдельно от `run_state` со значениями `QUEUED, ACTIVE, RECOVERING, PAUSED, BLOCKED, FINISHED, FAILED, CANCELLED`. Для паузы сохраняй `reason`, например STUCK, BUDGET_EXHAUSTED, APPROVAL_REQUIRED, REVIEW_PENDING или UNKNOWN_OUTCOME.
-- ACCEPTED означает независимую приёмку конкретного кандидата. MERGED означает завершённую локальную интеграцию. Для результата без слияния допустим FINISHED на ACCEPTED, если это прямо предусмотрено планом. COMPLETED — итоговая метка отчёта только при выполненном контракте. Статус milestone вычисляй по обязательным задачам и общим проверкам.
-- Переходы проверяет контроллер. Изменение кода после приёмки снимает одобрение старой ревизии для новой версии. Завершение ответа модели само по себе состояние приёмки не меняет.
+- TEST_DESIGN includes recording tests and verifying RED. VERIFYING includes the final clean run. A failed code check sends the task back to REWORK. An infrastructure failure triggers RECOVERING.
+- Store the diagram's `phase` separately from `run_state`, whose values are `QUEUED, ACTIVE, RECOVERING, PAUSED, BLOCKED, FINISHED, FAILED, CANCELLED`. For a pause, save the `reason`, such as STUCK, BUDGET_EXHAUSTED, APPROVAL_REQUIRED, REVIEW_PENDING or UNKNOWN_OUTCOME.
+- ACCEPTED means a specific candidate has passed independent acceptance. MERGED means local integration is complete. For a deliverable without a merge, FINISHED at ACCEPTED is allowed if the plan explicitly provides for it. Use COMPLETED as a final report label only when the contract is fulfilled. Compute milestone status from mandatory tasks and shared checks.
+- The controller validates transitions. If code changes after acceptance, approval of the old revision does not carry over to the new version. The end of a model response alone does not change acceptance status.
 
-### 4.2. Хранилище и доставка
+### 4.2. Storage and delivery
 
-Для локального режима используй SQLite с миграциями, единым писателем и асинхронным приёмом событий через ограниченную очередь Tokio. До начала внешнего действия дождись подтверждения записи намерения. В одной транзакции обновляй текущее состояние, добавляй событие в неизменяемый журнал и ставь уведомление в очередь доставки. Применяй проверку ожидаемой версии. Событие старой попытки не должно перезаписать состояние новой.
+For local mode, use SQLite with migrations, a single writer and asynchronous event ingestion through a bounded Tokio queue. Wait for confirmation that the intent has been persisted before starting an external action. In one transaction, update the current state, append an event to the immutable log and queue a notification for delivery. Check the expected version. An event from an old attempt must never overwrite the state of a newer attempt.
 
-| Сущность | Минимально сохраняемые сведения |
+| Entity | Minimum data to persist |
 |---|---|
-| milestones, tasks, dependencies | Версии спеки и политики, лимиты, DAG, этап, состояние, причина, версия записи, Git-база, ветка, worktree |
-| sessions, attempts | Роль, модель, версия промпта, окружение, владелец, номер попытки, heartbeat, активность, прогресс, потраченный бюджет |
-| task_events | Уникальный event_id, порядковый номер, время UTC, ссылки на задачу, роль, попытку, операцию, тип, очищенные данные |
-| operations | operation_id, ключ идемпотентности, вид действия, состояние, внешний run ID, время, выход и ссылка на результат |
-| checks, findings, artifacts | Ревизия, версия тестов, входы, хеши, статус, severity, свидетельства, ссылки на регрессионные тесты |
-| checkpoints, approvals, outbox | Снимки, решения пользователя и сроки, события для доставки, курсор получателя |
+| milestones, tasks, dependencies | Specification and policy versions, limits, DAG, phase, state, reason, record version, Git base, branch, worktree |
+| sessions, attempts | Role, model, prompt version, environment, owner, attempt number, heartbeat, activity, progress, budget spent |
+| task_events | Unique event_id, sequence number, UTC time, references to the task, role, attempt and operation, event type, sanitized data |
+| operations | operation_id, idempotency key, action type, state, external run ID, time, output and result reference |
+| checks, findings, artifacts | Revision, test version, inputs, hashes, status, severity, evidence, links to regression tests |
+| checkpoints, approvals, outbox | Snapshots, user decisions and expiration dates, events for delivery, recipient cursor |
 
-Журнал хранится вне рабочих контейнеров. Для расследования нужны запросы «состояние milestone», «хронология задачи после номера N», «последняя успешная проверка», «текущая операция» и «почему остановлено». Не помещай необработанные промпты, переменные окружения, секреты и полный stdout в обычные события.
+Store the log outside worker containers. Support investigation queries for milestone status, the task timeline after sequence number N, the last successful check, the current operation and the reason work stopped. Keep raw prompts, environment variables, secrets and full stdout out of routine events.
 
-Пример последовательности при потере связи после команды. Имена событий условны. Событие фиксирует наблюдение. Контроллер получает фактическое состояние операции через проверку результата.
+The following example shows a connection loss after a command. Event names are illustrative. An event records an observation. The controller determines the operation's actual state by checking the result.
 
 ```jsonl
 {"seq":41,"task_id":"TASK-017","attempt_id":"a2","operation_id":"op9","type":"OPERATION_INTENT","check_id":"AC-17"}
@@ -174,52 +174,52 @@ PENDING → READY → PROVISIONING → TEST_DESIGN → IMPLEMENTING
 {"seq":44,"task_id":"TASK-017","attempt_id":"a2","operation_id":"op9","type":"RESULT_RECOVERED","run_id":"run-84","exit_code":0}
 ```
 
-Здесь для краткости показаны только значимые поля. Код выхода 0 следует сопоставить с результатом самой проверки, полнотой вывода и ревизией. Если доказательства отсутствуют, оставить проверку открытой.
+For brevity, the example shows only the relevant fields. Cross-check exit code 0 against the check's actual result, the completeness of its output and the revision. Leave the check open if evidence is missing.
 
-### 4.3. Алгоритм обработки сбоя
+### 4.3. Failure handling
 
-1. Контроллер различает обрыв связи, отказ команды и ошибку результата. Для внешнего действия сохраняет `INTENT → RUNNING → SUCCEEDED / FAILED / UNKNOWN`. Между записью намерения и получением подтверждения возможен сбой.
-2. При UNKNOWN проверь внешний идентификатор, артефакт, Git ref или состояние контейнера. Безопасный повтор разрешён после сверки. При неясном результате необратимой операции останови её и уведомь Main Agent. Один журнал не гарантирует однократное исполнение внешней команды.
-3. Автоматически повторяй только разрешённые безопасные действия в пределах счётчиков. Применяй backoff с jitter и учитывай Retry-After. Сохраняй неудачные попытки.
-4. Для нетипичного сбоя, включая падение до Reviewer, отправь Main Agent событие с фазой, ошибкой, diff, checkpoint, оставшимся бюджетом и ссылками на логи. Он выбирает продолжение, чистый контекст, другого воркера, декомпозицию, уточнение или остановку. Контроллер валидирует решение.
-5. Если упал сам Main Agent, при старте runtime восстанови его checkpoint, очередь и курсор. Запрети параллельную выдачу команд от старого и нового владельца. Сначала сверь живые операции, затем возобновляй планирование.
+1. The controller distinguishes connection loss, command failure and an incorrect result. For external actions, it records `INTENT → RUNNING → SUCCEEDED / FAILED / UNKNOWN`. A failure can occur between recording intent and receiving confirmation.
+2. For UNKNOWN, check the external identifier, artifact, Git ref or container state. A safe retry is allowed after reconciliation. If the outcome of an irreversible operation is unclear, stop that operation and notify the Main Agent. A log alone cannot guarantee exactly-once execution of an external command.
+3. Automatically retry only permitted, safe actions within the retry limits. Use backoff with jitter and respect Retry-After. Persist failed attempts.
+4. For an unusual failure, including a crash before review, send the Main Agent an event with the phase, error, diff, checkpoint, remaining budget and links to logs. The agent chooses whether to continue, start with a clean context, assign another worker, split the task, seek clarification or stop. The controller validates the decision.
+5. If the Main Agent itself crashes, restore its checkpoint, queue and cursor at runtime startup. Prevent the previous and new owners from issuing commands concurrently. Reconcile live operations before resuming scheduling.
 
-| Событие | Действие |
+| Event | Action |
 |---|---|
-| Ответ обрезан по лимиту | Не выполнять неполную команду. Найти последнюю подтверждённую операцию и уменьшить оставшийся шаг |
-| Переполнение контекста | Сохранить доступную часть состояния, выполнить compaction либо продолжить в новой сессии |
-| Некорректный tool call | Отклонить до запуска, вернуть структурированную ошибку, ограничить число повторов |
-| 429, 5xx, timeout | Проверить наличие результата, затем применить политику безопасных повторов |
-| Обрыв RPC при длинном тесте | Проверить run ID и выход. Дождаться живого процесса, забрать готовый результат либо зафиксировать прерывание |
-| OOM или падение контейнера | Сохранить диагностику, проверить workspace и восстановить окружение в прежних лимитах. Повторный OOM передать Main Agent |
-| Конфликт Git | Остановить интеграцию этой задачи, подготовить исправление на актуальной базе и перепроверить результат |
-| Потеря сессии Reviewer | Восстановить цепочку проверок. До завершения ревью оставить его открытым |
+| Response truncated at a limit | Do not execute an incomplete command. Find the last confirmed operation and reduce the size of the remaining step |
+| Context overflow | Save the available state, compact the context or continue in a new session |
+| Invalid tool call | Reject before execution, return a structured error and limit retries |
+| 429, 5xx, timeout | Check for an existing result, then apply the safe retry policy |
+| RPC disconnect during a long test | Check the run ID and output. Wait for a live process, retrieve a completed result or record the interruption |
+| OOM or container crash | Save diagnostics, check the workspace and restore the environment within the existing limits. Escalate repeated OOM failures to the Main Agent |
+| Git conflict | Stop integration for this task, prepare a fix on the current base and verify the result again |
+| Lost Reviewer session | Restore the sequence of checks. Keep the review open until complete |
 
-В upstream Exec Server закрытие прямого WebSocket-соединения может завершить связанные процессы. Не рассчитывай на выживание бенчмарка. Если нужна независимая жизнь длительных операций, выдели стабильный раннер с собственным журналом и доступом по run ID. Иначе безопасное прерывание с повторным запуском должно быть явно видно в отчёте.
+In upstream Exec Server, closing a direct WebSocket connection can terminate associated processes. Do not assume a benchmark will survive. If long operations must outlive the connection, provide a persistent runner with its own log and access by run ID. Otherwise, make safe interruption and re-execution explicit in the report.
 
-Отдельно веди `last_heartbeat`, `last_activity` и `last_progress`. Пропуск нескольких heartbeat запускает диагностику. Отсутствие вывода у живого бенчмарка до его дедлайна само по себе не доказывает зависание.
+Track `last_heartbeat`, `last_activity` and `last_progress` separately. Several missed heartbeats trigger diagnostics. Silence alone does not establish that a running benchmark has hung before its deadline.
 
-**Приёмка 4.** Внедри прерывания до отправки операции, после её исполнения до записи результата, во время ревью и при интеграции. После рестарта не должно быть двойного коммита, повторного запуска ещё живой работы или ложной приёмки. Повторно доставленное событие обрабатывается идемпотентно.
+**Acceptance 4.** Inject interruptions before dispatching an operation, after execution but before recording the result, during review and during integration. After restart, verify that there are no duplicate commits, restarts of still-running work or false acceptances. Handle redelivered events idempotently.
 
-## 5. TDD, независимое ревью и формальная приёмка
+## 5. TDD, independent review and formal acceptance
 
-### 5.1. Контракт проверки
+### 5.1. Verification contract
 
-До реализации сопоставь каждому обязательному требованию наблюдаемый результат, процедуру, входы, ожидаемое значение или порог, тип окружения и сохраняемые доказательства. Предусмотри функциональные, интеграционные, регрессионные, property-based, конкурентные, ресурсные и скоростные проверки по необходимости. Для неоднозначного требования запроси уточнение у Main Agent до подмены критерия.
+Before implementation, map every mandatory requirement to an observable result, procedure, inputs, expected value or threshold, environment type and evidence to retain. Include functional, integration, regression, property-based, concurrency, resource and performance checks as needed. If a requirement is ambiguous, ask the Main Agent for clarification before substituting a criterion.
 
-1. **RED.** Reviewer фиксирует независимый сценарий и демонстрирует ожидаемый сбой на базовой ревизии. Ошибка зависимости или недоступный стенд не подтверждают RED. Если базовая ревизия уже удовлетворяет условию, зафиксируй факт и пересмотри необходимость изменений с Main Agent. Не ломай код искусственно.
-2. **GREEN.** Implementer делает минимальное изменение, добавляет unit-тесты и запускает доступные проверки. Утверждённые acceptance-тесты защищены от записи.
-3. **REFACTOR.** После рефакторинга обязательные проверки выполняются заново. Полный результат связан с новым снимком.
-4. **REVIEW.** Reviewer проверяет код и поставляемый артефакт, воспроизводит дефекты, сохраняет исходный сбой как регрессионный тест, если возможна автоматизация. После исправления проверяет исходный и смежный сценарии. Неоконченный review остаётся открытым.
-5. **VERIFY.** Контроллер запускает утверждённый набор в чистой среде, проверяет полноту и соответствие ревизии. Для неавтоматизируемого требования сохрани согласованную процедуру ручной проверки, исполнителя и доказательство решения.
+1. **RED.** The Reviewer records an independent scenario and demonstrates the expected failure on the base revision. A dependency error or unavailable test environment cannot establish RED. If the base revision already meets the condition, record that fact and reconsider the need for changes with the Main Agent. Do not deliberately break the code.
+2. **GREEN.** The Implementer makes the minimal change, adds unit tests and runs available checks. Approved acceptance tests are write-protected.
+3. **REFACTOR.** Rerun mandatory checks after refactoring. Tie the full result to the new snapshot.
+4. **REVIEW.** The Reviewer checks the code and deliverable artifact, reproduces defects and saves the original failure as a regression test when automation is possible. After a fix, the Reviewer checks both the original and related scenarios. Incomplete reviews remain open.
+5. **VERIFY.** The controller runs the approved suite in a clean environment and checks completeness and revision identity. For a requirement that cannot be automated, record the agreed manual procedure, who performed it and the evidence supporting the decision.
 
-Проверки получают PASSED, FAILED, SKIPPED или BLOCKED. Отсутствующий результат остаётся ожидаемым. Отложенная проверка помечается причиной и условием возобновления. Любой обязательный результат кроме PASSED исключает полную приёмку.
+Checks receive PASSED, FAILED, SKIPPED or BLOCKED. Missing results remain pending. Mark each deferred check with its reason and the condition for resuming it. Full acceptance requires PASSED for every mandatory check.
 
-**Примеры.** Для параллельной конвертации зафиксируй пересечение интервалов обработки двух разных файлов. Число воркеров в конфиге доказывает только доступную ёмкость. Для памяти измеряй пик до завершения записи footer включительно и проверь несколько границ роста буфера. Если 15 из 17 обязательных групп прошли, отчёт должен показывать две оставшиеся и открытый итог.
+**Examples.** For parallel conversion, record overlapping processing intervals for two different files. The configured worker count establishes only available capacity. For memory, measure peak usage through the end of the footer write and test several buffer growth boundaries. If 15 of 17 mandatory groups pass, the report must show the two remaining groups and an open overall status.
 
-### 5.2. Ревизия и очередь интеграции
+### 5.2. Revisions and the integration queue
 
-Храни идентификатор кандидата, хеш дерева исходников, версию спецификации и тестового набора, digest образа, хеши артефактов, команды без секретов, входы, коды завершения и результаты. Для каждого замечания укажи проверяемую ревизию. Тестовый раннер формирует доказательства независимо от текста ответа Implementer.
+Store the candidate identifier, source tree hash, specification and test suite versions, image digest, artifact hashes, commands stripped of secrets, inputs, exit codes and results. Identify the revision under review for each finding. The test runner produces evidence independently of the Implementer's response.
 
 ```text
 accept(candidate) =
@@ -230,148 +230,148 @@ accept(candidate) =
     AND evidence_matches(candidate)
 ```
 
-Контроллер формирует локальный кандидат из разрешённых изменений до ревью, без слепого добавления всех файлов. При приёмке интегрируй именно проверенное дерево. В очереди сериализуй изменение целевой ветки. Проверь актуальность её вершины, выполни интеграционные тесты на предполагаемом результате и только затем обнови ветку с проверкой ожидаемого старого SHA. Если база изменилась, пересобери результат и перепроверь. Разрешение конфликта с изменением кода создаёт нового кандидата и требует ревью. Отдельно сохрани итоговый SHA. Не меняй основной пользовательский checkout и не делай автоматический push без разрешения.
+Before review, the controller builds a local candidate from permitted changes without blindly staging all files. On acceptance, integrate the exact tree that was verified. Serialize target branch changes in the queue. Check that the branch tip is current, run integration tests on the proposed result and only then update the branch while checking the expected old SHA. If the base has changed, rebuild the result and verify it again. Conflict resolution that changes code creates a new candidate and requires review. Record the final SHA separately. Leave the user's main checkout untouched and do not push automatically without permission.
 
-**Приёмка 5.** Автотесты контроллера отклоняют зелёный, но неполный набор, отчёт от старой ревизии, изменённый тестовый набор, неподтверждённый артефакт и незавершённое ревью. Две успешные задачи, конфликтующие при слиянии, не приводят к непроверенному обновлению ветки.
+**Acceptance 5.** Automated controller tests reject a passing but incomplete suite, a report from an old revision, a modified test suite, an unverified artifact and an unfinished review. Two successful tasks that conflict at merge time cannot cause an unverified branch update.
 
-## 6. Гибридные checkpoints и ограниченные сессии
+## 6. Hybrid checkpoints and bounded sessions
 
-Сохрани штатный compaction Codex. Добавь независимый Checkpoint Manager, который позволяет продолжить задачу после потери чата, воркера и контейнера. Он обслуживает также Main Agent.
+Preserve built-in Codex compaction. Add an independent Checkpoint Manager that can resume a task even after losing the chat, worker and container. It also serves the Main Agent.
 
-### 6.1. Состав и владельцы
+### 6.1. Contents and ownership
 
-| Часть | Владелец и хранилище | Содержимое |
+| Component | Owner and storage | Contents |
 |---|---|---|
-| Technical State | Контроллер, SQLite | Фаза, номер попытки, окружение, версии политик, остатки времени и токенов, операции, последний event ID, обязательные проверки |
-| Semantic State | Агент через save_checkpoint, JSON в SQLite | Цель, подтверждённый прогресс, принятые решения, оставшиеся действия, открытые замечания и следующий безопасный шаг |
-| Code State | Git Manager | Базовая ревизия, дерево и commit снимка в служебном ref |
-| Evidence | Раннер и хранилище артефактов | Хеши, ссылки на очищенные журналы, тестовые входы, результаты и известные ограничения |
+| Technical State | Controller, SQLite | Phase, attempt number, environment, policy versions, remaining time and tokens, operations, last event ID, mandatory checks |
+| Semantic State | Agent via save_checkpoint, JSON in SQLite | Goal, verified progress, decisions made, remaining actions, open findings and next safe step |
+| Code State | Git Manager | Base revision, snapshot tree and commit in an internal ref |
+| Evidence | Runner and artifact store | Hashes, links to sanitized logs, test inputs, results and known limitations |
 
-Вызов инструмента `save_checkpoint` передаёт только смысловую часть. Контроллер сам присоединяет технические данные и сверяет заявленный прогресс с доказательствами. Например, воркер может передать такую запись:
+The `save_checkpoint` tool call supplies only semantic state. The controller adds technical data and checks reported progress against the evidence. For example, a worker could submit the following record.
 
 ```json
 {
-  "objective": "Проверить параллельность обработки",
-  "completed": ["Добавлен сценарий для двух файлов"],
-  "decisions": ["Измерять время внутри функции обработки"],
-  "remaining": ["Проверить обработку короткого и длинного файла"],
+  "objective": "Verify parallel processing",
+  "completed": ["Added a two-file scenario"],
+  "decisions": ["Measure time inside the processing function"],
+  "remaining": ["Check processing of a short file and a long file"],
   "open_findings": ["F-12"],
-  "next_action": "Повторить AC-17 на текущем снимке"
+  "next_action": "Rerun AC-17 on the current snapshot"
 }
 ```
 
-У Main Agent дополнительно сохраняй версию плана, зависимости, назначения, ожидаемые ответы, очередь интеграции и курсор событий. Привязывай каждое утверждение к текущей попытке. После аварии помечай устаревшие смысловые сведения и показывай разницу относительно последнего полного снимка.
+For the Main Agent, also save the plan version, dependencies, assignments, pending responses, integration queue and event cursor. Tie each claim to the current attempt. After a crash, mark stale semantic information and show the differences from the last complete snapshot.
 
-### 6.2. Триггеры и публикация
+### 6.2. Triggers and publication
 
-| Когда | Что сохранить |
+| When | What to save |
 |---|---|
-| Каждые 15 минут активной работы | Полный checkpoint, если есть изменения |
-| Перед compaction, сменой роли или передачей Reviewer | Полный checkpoint |
-| До долгой операции | Техническое состояние, код, ID и намерение |
-| После долгой операции и после проверки | Результат, доказательства и обновлённый checkpoint |
-| При приближении дедлайна и штатном завершении | Полный снимок и следующий шаг либо итог |
-| При аварии | Последний валидный снимок, доступные факты и восстановимый код. Отметить недостающие части |
+| Every 15 minutes of active work | Full checkpoint if anything has changed |
+| Before compaction, a role change or handoff to the Reviewer | Full checkpoint |
+| Before a long operation | Technical state, code, ID and intent |
+| After a long operation and after a check | Result, evidence and updated checkpoint |
+| As the deadline approaches and at normal shutdown | Full snapshot and next step or final outcome |
+| On a crash | Last valid snapshot, available facts and recoverable code. Mark missing components |
 
-1. На короткое время огради снимаемую ревизию от записи. Зафиксируй границу событий и список незавершённых процессов. Не публикуй смесь файлов от разных моментов.
-2. Создай снимок разрешённых отслеживаемых и новых файлов с учётом удалений. Исключи секреты, кеши, сборки и служебные файлы. Используй отдельный Git index и служебные refs вида `refs/checkpoints/<milestone>/<task>/<sequence>`. Не перемещай HEAD и рабочую ветку, не меняй индекс пользователя. Снимки не публикуй во внешние remotes.
-3. Подготовь артефакты, проверь хеши и наличие Git-объекта. Одной транзакцией SQLite опубликуй ссылки, номер события и новый указатель на валидный checkpoint. Оставь предыдущую версию. Git, файлы и SQLite не образуют общую транзакцию. Осиротевшие объекты после сбоя убирай отдельной проверяемой процедурой.
-4. При восстановлении проверь срок разрешений, фактически израсходованный бюджет, хеши и операции, начатые после checkpoint. Сохрани расходящиеся локальные изменения до отката. При повреждении последнего снимка выбери предыдущий валидный. Возобновление со старого снимка не возвращает потраченные токены и не продлевает права.
+1. Briefly block writes to the revision being captured. Record the event boundary and the list of unfinished processes. Do not publish a mixture of files from different points in time.
+2. Snapshot permitted tracked and new files, accounting for deletions. Exclude secrets, caches, builds and administrative files. Use a separate Git index and internal refs of the form `refs/checkpoints/<milestone>/<task>/<sequence>`. Leave HEAD, the working branch and the user's index untouched. Do not publish snapshots to external remotes.
+3. Prepare artifacts, verify hashes and check that the Git object exists. Publish references, the event number and a new pointer to the valid checkpoint in one SQLite transaction. Retain the previous version. Git, files and SQLite do not share a transaction. Clean up objects orphaned by a failure through a separate verifiable procedure.
+4. During recovery, check permission expiry, actual budget usage, hashes and operations started after the checkpoint. Preserve divergent local changes before rolling back. If the latest snapshot is corrupt, choose the preceding valid one. Resuming from an older snapshot neither refunds spent tokens nor extends permissions.
 
-### 6.3. Ограничения времени
+### 6.3. Time limits
 
-Стартовая цель сессии — 45–90 минут. Для первого прогона предложен час. На 45-й минуте сообщи остаток, на 55-й прекрати запуск новых длительных операций и запроси checkpoint, на 60-й отмени сессию. Обработчик таймера не должен зависеть от ответа модели. Прекрати дочерние процессы, проверь остановку и сохрани доступное состояние. Таймеры относятся к сессии, задача может продолжиться в следующей сессии в пределах прежних лимитов.
+The initial target session length is 45–90 minutes. The proposed first run lasts one hour. At minute 45, report the time remaining. At minute 55, request a checkpoint and launch no further long operations. At minute 60, cancel the session. The timer handler must operate independently of model responses. Terminate child processes, confirm that they stopped and save the available state. Timers apply to the session. The task can continue in a subsequent session within the existing limits.
 
-Различай прошедшее время, активную работу, ожидание модели, инструментов и пользователя. В процессе используй монотонные часы. Для рестарта сохрани абсолютный срок UTC и накопленный расход. Перед долгой командой резервируй время на проверку и завершение. При нехватке времени передай следующий полный шаг через checkpoint. Для контекста предложены пороги 60% на подготовку и 80% на поиск границы для compaction или новой сессии. Они применимы только при доступной оценке заполнения.
+Distinguish elapsed time, active work and time spent waiting for the model, tools and user. Use a monotonic clock while the process runs. For restart, persist the absolute UTC deadline and cumulative usage. Before a long command, reserve time for verification and shutdown. If time is insufficient, pass the next complete step through a checkpoint. The proposed context thresholds are 60% to start preparing and 80% to look for a suitable point for compaction or a new session. Apply these only when a context usage estimate is available.
 
-**Приёмка 6.** Останови тестовый процесс после записи Git-объекта до публикации checkpoint. Предыдущий снимок должен читаться. Удали одноразовый контейнер и сессию, восстанови новый воркер по данным контроллера и сверь хеши, бюджеты и следующий шаг. Повтори для главного агента и для потери связи во время сохранения.
+**Acceptance 6.** Stop the test process after writing the Git object and before publishing the checkpoint. The previous snapshot must remain readable. Delete the disposable container and session, restore a new worker from controller data and verify the hashes, budgets and next step. Repeat for the Main Agent and for a connection loss while saving.
 
-## 7. Stop Policy — приёмка, остановка и эскалация
+## 7. Stop Policy — acceptance, stopping and escalation
 
-Прекращай работу, как только согласованный результат подтверждён. Бюджет задаёт верхнюю границу. Исчерпание бюджета не означает успех. Reviewer не расширяет scope через замечания о предпочтительном дизайне.
+Stop work as soon as the agreed outcome has been verified. The budget sets an upper bound. Exhausting it does not imply success. The Reviewer must not expand the scope through design preferences raised in review.
 
-### 7.1. Чувствительность каждого уровня
+### 7.1. Sensitivity at each level
 
-Чувствительность определяет, какого последствия и какого доказательства достаточно для срабатывания. Оценивай влияние на согласованный контракт, целостность данных, границы доступа и воспроизводимость. Стоимость исправления сама по себе уровень не определяет.
+Sensitivity determines what consequences and evidence are sufficient to trigger a response. Assess the impact on the agreed contract, data integrity, access boundaries and reproducibility. The cost of a fix alone does not determine severity.
 
-| Уровень | Порог срабатывания | Пример и пограничный случай | Действие |
+| Level | Trigger threshold | Example and boundary case | Action |
 |---|---|---|---|
-| CRITICAL | Есть конкретные признаки угрозы необратимой потери или тихой порчи данных, раскрытия секретов либо выхода за разрешённые границы. Для защитной паузы достаточно обоснованного сигнала | Конвертер записывает поверх исходного файла. Ошибка в удаляемом кеше при сохранных исходниках сама по себе этого порога не достигает | Немедленно остановить опасное действие и затронутые задания, сохранить факты, уведомить Main Agent. Запретить автоматическое повторение до проверки |
-| MAJOR | Подтверждено нарушение хотя бы одного обязательного критерия, существенная ошибка результата или невозможность воспроизвести требуемый результат по причине кода | Обязательное поле API названо неверно. Измерение памяти заканчивается до footer. Недоступный внешний стенд даёт BLOCKED и требует диагностики | Заблокировать приёмку ревизии. Вернуть конкретное замечание в REWORK при доступном бюджете |
-| MINOR | Наблюдается локальный дефект с малым влиянием. Обязательные требования, целостность данных и воспроизводимость соблюдены | Опечатка в поясняющем комментарии. Та же опечатка в обязательном имени поля уже MAJOR | Записать в backlog, не открывать новый раунд только ради неё |
-| SUGGESTION | Поведение соответствует спецификации. Предложено альтернативное решение или необязательная оптимизация | Рефакторинг читаемого кода, ускорение сверх согласованного порога | Сохранить предложение отдельно. Новую задачу создаёт Main Agent в согласованных границах |
+| CRITICAL | Concrete signs of a risk of irreversible data loss, silent corruption, secret disclosure or an access boundary violation. A credible signal is enough for a protective pause | A converter overwrites its input file. An error in a disposable cache with intact source files falls below this threshold on its own | Immediately stop the dangerous action and affected jobs, preserve the facts and notify the Main Agent. Prohibit automatic retries pending verification |
+| MAJOR | Confirmed violation of at least one mandatory criterion, a material error in the result or a code defect that prevents reproduction of the required result | A required API field has the wrong name. Memory measurement ends before the footer. An unavailable external test environment results in BLOCKED and requires diagnosis | Block acceptance of the revision. Return the specific finding for REWORK if budget remains |
+| MINOR | An observable local defect with little impact. Mandatory requirements, data integrity and reproducibility are preserved | A typo in an explanatory comment. The same typo in a required field name would be MAJOR | Record it in the backlog. Do not start a new round solely for this issue |
+| SUGGESTION | Behavior meets the specification. The proposal offers an alternative solution or optional optimization | Refactoring readable code, improving speed beyond the agreed threshold | Save the proposal separately. The Main Agent creates a new task within the agreed scope |
 
-Обоснованное подозрение на CRITICAL вызывает защитную паузу с пометкой PENDING_VALIDATION. В метрики подтверждённых дефектов оно попадает только после проверки. При обычном неподтверждённом замечании Reviewer прикладывает проверяемое свидетельство либо запрашивает разбор. Main Agent разрешает спор по требованиям, фиксирует мотивировку и сохраняет исходную оценку. Исключение из обязательного требования согласует пользователь.
+Credible suspicion of a CRITICAL issue triggers a protective pause marked PENDING_VALIDATION. Count it in confirmed defect metrics only after verification. For an ordinary unconfirmed finding, the Reviewer supplies verifiable evidence or requests investigation. The Main Agent resolves disputes based on requirements, records the rationale and preserves the original assessment. The user must approve exceptions to mandatory requirements.
 
-У замечания есть ID, ревизия, уровень, статус, ссылка на требование или конкретный риск, ожидаемый и наблюдаемый результаты, доказательство, стадия обнаружения и ссылка на регрессию. Статусы различают предполагаемое, подтверждённое, исправленное, перепроверенное, открытое повторно и отклонённое замечание. Снятие блокировки требует перепроверки или документированного отклонения.
+Each finding has an ID, revision, level, status, reference to a requirement or specific risk, expected and observed results, evidence, discovery stage and link to a regression test. Statuses distinguish suspected, confirmed, fixed, rechecked, reopened and rejected findings. Lifting a block requires rechecking the finding or documenting its rejection.
 
-### 7.2. Порядок решений
+### 7.2. Decision order
 
-1. **Безопасность и полномочия.** При отзыве прав, отмене или критическом риске прекрати соответствующие действия. Общий ресурс под угрозой — приостанови все затронутые задачи. Запреты нельзя снять повторным запуском.
-2. **Проверенный результат.** При полном выполнении раздела 5 зафиксируй приёмку. Наличие только MINOR и SUGGESTION не продлевает работу. Для последующей интеграции всё равно нужны действующие права.
-3. **Внешняя блокировка.** Сохрани выполненное и перечисли недоступные проверки, причину и условие возобновления. Если для холодных бенчмарков требуется окно обслуживания, заверши разрешённую часть и оставь полную квалификацию открытой.
-4. **Бюджет и отсутствие прогресса.** По исчерпании времени, токенов, попыток или раундов сохрани checkpoint и причину. Если осталась только проверка последнего разрешённого исправления, разреши её в рамках оставшегося бюджета проверок и времени. При повторении одинаковой ошибки или отсутствии прогресса передай STUCK главному агенту. Внешний бюджет увеличивает только пользователь.
-5. **Исправление.** Новый раунд оправдан подтверждённым блокирующим замечанием или проваленным обязательным тестом из-за кода. Передай конкретную причину и сценарий. Собери новую ревизию, проверь исходный и смежный случаи.
+1. **Safety and authority.** On revocation, cancellation or critical risk, stop the relevant actions. If a shared resource is at risk, pause all affected tasks. Restarting cannot lift prohibitions.
+2. **Verified result.** Record acceptance when all conditions in section 5 are met. Findings limited to MINOR and SUGGESTION do not extend the work. Subsequent integration still requires valid permissions.
+3. **External blocker.** Save completed work and list unavailable checks, the cause and the condition for resuming. If cold benchmarks require a maintenance window, finish the permitted portion and leave full qualification open.
+4. **Budget and lack of progress.** When time, tokens, attempts or rounds run out, save a checkpoint and the reason. If only verification of the last permitted fix remains, allow it within the remaining verification and time budgets. If the same error recurs or progress stalls, report STUCK to the Main Agent. Only the user may increase the outer budget.
+5. **Correction.** A confirmed blocking finding or a mandatory test failure caused by code justifies a new round. Communicate the specific cause and scenario. Build a new revision and check the original and related cases.
 
-Первое ревью начинается при передаче готовой реализации Reviewer. Его первоначальный вердикт определяет, можно ли засчитать приёмку с первого раза. Подготовка тестов до реализации не считается первым ревью. В пилоте допускается до трёх циклов исправления и повторной проверки после первого ревью. Технический retry чтения или модели не расходует раунд ревью. Счётчики принадлежат задаче, смена сессии их не сбрасывает. Отпечаток повторения строится из типа ошибки, проверки и нормализованной причины без временных меток. Повторный запуск одной команды с изменившимся полезным результатом не считается зацикливанием.
+The first review starts when the finished implementation goes to the Reviewer. The initial verdict determines eligibility for first-pass acceptance. Test design before implementation does not count as the first review. The pilot allows up to three cycles of fixes and rechecks after the first review. Technical retries of reads or model requests do not consume review rounds. Counters belong to the task and persist across session changes. Build a recurrence fingerprint from the error type, check and normalized cause with timestamps removed. Rerunning the same command with a changed, useful result does not count as a loop.
 
-**Приёмка 7.** При единственном SUGGESTION и зелёных обязательных проверках задача принимается с первого раза. MAJOR требует исправления. Обоснованная критическая угроза немедленно останавливает опасную операцию. Невозможность внешней проверки даёт BLOCKED. После достижения лимита нет бесконечного перезапуска, нового платного вызова сверх бюджета или ложного COMPLETED.
+**Acceptance 7.** A task with a single SUGGESTION and passing mandatory checks is accepted on the first pass. A MAJOR finding requires a fix. A credible critical threat immediately stops the dangerous operation. An unavailable external check yields BLOCKED. Once a limit is reached, there must be no endless restarts, new paid calls beyond budget or false COMPLETED status.
 
-## 8. Operational Metrics — измерение работы Harness
+## 8. Operational Metrics — measuring Harness performance
 
-Цель — сравнивать конфигурации по результатам независимо принятых задач. До смены процесса собери исходные показатели на сопоставимом наборе задач. Если исторические данные неполны, отметь пропуски и проведи отдельный контрольный прогон.
+Compare configurations using the results of independently accepted tasks. Before changing the process, collect baseline measurements on a comparable set of tasks. If historical data is incomplete, flag the gaps and conduct a separate control run.
 
-### 8.1. Источник данных и доставка
+### 8.1. Data source and delivery
 
-Контроллер фиксирует события с временем, длительностью и связями `project_id → milestone_id → task_id → attempt_id → session_id`. Добавляй `agent_id`, роль, модель, идентификатор операции и при наличии `check_id`, `finding_id`, `trace_id`. Храни версию форка, хеш конфигурации Harness, версии промптов каждой роли, правила приёмки, digest образа и параметры модели. Раздельно фиксируй входной набор задач и случайные seed проверок.
+The controller records events with timestamps, durations and links along the hierarchy `project_id → milestone_id → task_id → attempt_id → session_id`. Include `agent_id`, role, model, operation identifier and, when available, `check_id`, `finding_id` and `trace_id`. Store the fork version, Harness configuration hash, prompt versions for each role, acceptance rules, image digest and model parameters. Record the input task set and random seeds for checks separately.
 
-- **SQLite** хранит историю задач, событий и принятых решений. Сделай экспорт очищенного JSONL и воспроизводимый расчёт итогов по выбранному milestone.
-- **OpenTelemetry** связывает spans milestone, задач, попыток, ролей, LLM-запросов, инструментов, сборок, проверок и слияния. При перезапуске связывай продолжение с предыдущей попыткой через сохранённый контекст или span link.
-- **Prometheus** получает агрегированные счётчики, гистограммы и gauges. Ограничивай labels короткими перечнями ролей, операций, исходов и уровней критичности. ID задач, полные URL, динамические пути и тексты ошибок оставляй вне labels.
-- **Jaeger и Grafana** показывают трассировки и панели. При недоступности экспортера локальное состояние продолжает сохраняться. Ограничь буфер экспорта и покажи пропуски. Работу без внешнего стека поддерживай локально.
+- **SQLite** stores the history of tasks, events and decisions. Provide sanitized JSONL export and a reproducible calculation of results for a selected milestone.
+- **OpenTelemetry** links spans for the milestone, tasks, attempts, roles, LLM requests, tools, builds, checks and merges. On restart, connect the resumed work to the previous attempt using saved context or a span link.
+- **Prometheus** receives aggregate counters, histograms and gauges. Restrict labels to short lists of roles, operations, outcomes and severity levels. Keep task IDs, full URLs, dynamic paths and error messages out of labels.
+- **Jaeger and Grafana** display traces and dashboards. If an exporter is unavailable, continue persisting local state. Bound the export buffer and show gaps. Support local operation without the external stack.
 
-Не собирай в обычной телеметрии исходные промпты, код, ключи, значения секретных переменных и необработанные аргументы команд. Доказательства с чувствительными данными храни отдельно с контролем доступа и сроком хранения. Нет измерения — запиши null и причину. Измеренное значение 0 отличается от неизвестного.
+Keep raw prompts, code, keys, secret variable values and raw command arguments out of routine telemetry. Store sensitive evidence separately with access controls and a retention period. If a measurement is missing, record null and the reason. A measured value of 0 differs from an unknown value.
 
-### 8.2. Семь групп метрик
+### 8.2. Seven metric groups
 
-| Группа | Обязательные измерения при наличии источника |
+| Group | Required measurements when a source is available |
 |---|---|
-| Time | Время milestone по часам, активное время агентов, inference, инструменты, ревью, очереди, ожидание разрешения и пользователя |
-| Inference | Входные, кешированные и выходные токены, число запросов, модель, квантизация локальных моделей, TTFT, скорость генерации, заполнение контекста и compactions |
-| Reliability | Обрезанные ответы, невалидные tool calls, ошибки шлюза, повторы, дубли действий, обрывы RPC, OOM, падения, зависания, успешные восстановления, откаты |
-| Autonomy | Число запросов approval, клики, содержательные вмешательства, время ожидания, наиболее длинный непрерывный автономный интервал |
-| Quality | Приёмка с первого раза, подтверждённые дефекты по severity и стадии, повторно открытые и отклонённые замечания, незавершённое ревью |
-| Rework | Время и токены исправлений с привязкой к finding и регрессионному тесту. При нескольких дефектах не дублировать один интервал |
-| Resources & Cost | Пиковая память, CPU/GPU, диск и кеши, стоимость API, локальная энергия и её стоимость с признаком measured или estimated и основанием оценки |
+| Time | Milestone wall time, active agent time, inference, tools, review, queues, time waiting for approval and for the user |
+| Inference | Input, cached and output tokens, request count, model, quantization of local models, TTFT, generation speed, context usage and compactions |
+| Reliability | Truncated responses, invalid tool calls, gateway errors, retries, duplicate actions, RPC disconnects, OOM events, crashes, hangs, successful recoveries, rollbacks |
+| Autonomy | Approval requests, clicks, substantive interventions, wait time, longest uninterrupted interval of autonomous work |
+| Quality | First-pass acceptance, confirmed defects by severity and stage, reopened and rejected findings, unfinished reviews |
+| Rework | Time and tokens spent on fixes, linked to findings and regression tests. Count an interval covering multiple defects only once |
+| Resources & Cost | Peak memory, CPU/GPU, disk and caches, API cost, local energy consumption and its cost, marked measured or estimated with the basis for estimates |
 
-Уточни семантику счётчиков выбранного провайдера. Если cached tokens уже входят в input, не прибавляй их повторно. При отсутствии тарифов или счёта не приписывай API нулевую стоимость. Дополнительные показатели — доля кешированных токенов, запросы и токены на принятую задачу, токены на исправленный дефект.
+Verify how the selected provider defines its counters. If input tokens already include cached tokens, count them only once. If pricing or billing data is missing, do not assign a zero cost to the API. Additional metrics include the fraction of cached tokens, requests and tokens per accepted task, and tokens per fixed defect.
 
-### 8.3. Четыре базовых KPI
+### 8.3. Four core KPIs
 
-До эксперимента зафиксируй границы интервала и версию расчёта. Для пилота активное время агента — объединение интервалов его работы, включая ожидание запущенной им модели или инструмента, без простоя в очереди и ожидания человека. Параллельные интервалы одного агента объединяй. Интервалы разных агентов суммируй как агент-часы. Для wall time используй один интервал от старта до завершения или отчётного среза. Длительности стадий могут пересекаться.
+Before the experiment, fix the interval boundaries and calculation version. For the pilot, an agent's active time is the union of its work intervals, including time waiting for a model or tool it invoked and excluding idle time in queues and time waiting for a human. Combine overlapping intervals for a single agent. Sum intervals across agents as agent-hours. Measure wall time as a single interval from start to completion or the reporting cutoff. Stage durations may overlap.
 
-| KPI | Формула и трактовка |
+| KPI | Formula and interpretation |
 |---|---|
-| Time per accepted task | Полное прошедшее время кампании / число уникальных независимо принятых задач. Рядом показать незавершённые, заблокированные и ещё не интегрированные |
-| First-pass acceptance | Число задач, принятых на первом ревью без возврата на исправление / число задач, достигших первого ревью. Незавершённые ревью в знаменателе показать отдельно |
-| Rework share | Агент-время исправления подтверждённых дефектов / суммарное активное агент-время. Обычный первый цикл RED → GREEN не относится к rework |
-| Autonomy | Суммарные активные агент-часы / число содержательных вмешательств человека. При отсутствии вмешательств показать фактические непрерывные часы автономной работы по часам |
+| Time per accepted task | Total elapsed campaign time / number of unique independently accepted tasks. Also show unfinished, blocked and yet-to-be-integrated tasks |
+| First-pass acceptance | Tasks accepted at first review without a return for fixes / tasks that reached first review. Show incomplete reviews in the denominator separately |
+| Rework share | Agent time spent fixing confirmed defects / total active agent time. The normal first RED → GREEN cycle is excluded from rework |
+| Autonomy | Total active agent-hours / number of substantive human interventions. With no interventions, show the actual uninterrupted wall-clock hours of autonomous work |
 
-Каждую задачу учитывай один раз в пределах согласованного набора. Не превращай повторную приёмку или дробление задачи на внутренние подзадачи в искусственный рост производительности. При пустом знаменателе для первых трёх метрик показывай «нет данных». Клик разрешения без изменения работы учитывай отдельно от человеческого решения, которое изменило ход выполнения.
+Count each task once within the agreed set. Guard against artificially inflating productivity through repeat acceptance or splitting a task into internal subtasks. If the denominator is zero for any of the first three metrics, show “no data.” Count approval clicks that leave the work unchanged separately from human decisions that change the course of execution.
 
-**Контрольный пример.** За 4 часа из 10 задач принято 8, 2 остаются открытыми. До первого ревью дошли 9, из них 6 прошли с первого раза. Агенты отработали суммарно 12 часов, из них 3 часа исправляли дефекты. Пользователь дважды менял ход работ. Ожидаемые KPI — 30 минут на принятую задачу, 66,7% с первого раза, 25% rework, 6 агент-часов на вмешательство. В отдельном прогоне без вмешательств и с 4 часами непрерывной работы вывести 4 часа автономности.
+**Worked example.** In 4 hours, 8 of 10 tasks are accepted and 2 remain open. Of the 9 that reached first review, 6 passed on the first attempt. Agents worked a total of 12 hours and spent 3 of them fixing defects. The user changed the course of work twice. The expected KPIs are 30 minutes per accepted task, 66.7% first-pass acceptance, 25% rework and 6 agent-hours per intervention. For a separate run with no interventions and 4 hours of uninterrupted work, report 4 hours of autonomy.
 
-### 8.4. Сравнение конфигураций
+### 8.4. Comparing configurations
 
-Покажи в Grafana обзор milestone, зависшие задачи и очереди, стоимость и время по ролям, качество ревью и восстановления. Из карточки задачи должна быть доступна связанная трассировка и хронология. Для пилота сравни исходную конфигурацию и новую на одинаковых базовых ревизиях, проверках, ресурсах и правилах приёмки. Меняй по одному фактору, например число воркеров, вариант A/B, промпт Reviewer или стратегию checkpoint. Отмечай холодный и прогретый кеш, версию модели, ограничения провайдера и разброс повторных прогонов.
+In Grafana, show a milestone overview, stalled tasks and queues, cost and time by role, review quality and recovery quality. Link the task card to the corresponding trace and timeline. For the pilot, compare the baseline and new configurations using identical base revisions, checks, resources and acceptance rules. Change one factor at a time, such as worker count, mode A/B, the Reviewer prompt or checkpoint strategy. Record cold and warm cache conditions, model version, provider limits and variation across repeated runs.
 
-**Приёмка 8.** Из журнала воспроизводятся четыре числа контрольного примера. Дубликат события не меняет итог. При пустой выборке нет деления на ноль. Сбой экспортера не останавливает задачу. Контрольное секретное значение не появляется в событиях, метках метрик и трассировках.
+**Acceptance 8.** The log reproduces the four figures in the worked example. A duplicate event leaves the result unchanged. An empty sample causes no division by zero. Exporter failure does not stop a task. A test secret never appears in events, metric labels or traces.
 
 ---
 
-## Приложение A. Единый стартовый профиль
+## Appendix A. Default profile
 
-Пример схемы конфигурации Harness. Это проект настроек для реализации в форке. Его нельзя считать готовым файлом штатного Codex. Версионируй схему, валидируй неизвестные поля, отрицательные значения, единицы и взаимный порядок дедлайнов. До запуска покажи пользователю эффективные права. Набор чисел служит для пилота.
+The following example illustrates a Harness configuration schema proposed for implementation in the fork. It cannot be used as a ready-made configuration file for stock Codex. Version the schema and check for unknown fields, negative values, incorrect units and inconsistent deadline ordering. Show the user the effective permissions before launch. The numeric values are for the pilot.
 
 ```yaml
 schema_version: 1
@@ -457,54 +457,53 @@ telemetry:
   raw_tool_output: false
 ```
 
-Порог трёх одинаковых ошибок или пяти последовательных отказов рабочего шага без прогресса переводит задачу в PAUSED с причиной STUCK и уведомляет Main Agent. Внутренние сетевые ретраи одного запроса входят в отдельный счётчик. Для лимита в три повторных ревью вместе с первым доступно четыре вердикта. Выбирай ближайший применимый предел сессии, задачи или milestone. Активное время сессии учитывается отдельно и может быть настроено ниже её wall time.
+Three identical errors or five consecutive failures of a work step without progress put the task in PAUSED with reason STUCK and notify the Main Agent. Track internal network retries for a single request with a separate counter. A limit of three follow-up reviews allows four verdicts including the first. Apply whichever session, task or milestone limit is reached first. Track active session time separately. Its limit can be set below the session's wall time.
 
-Сетевые ограничения профиля относятся к рабочей нагрузке. Для пилота подготовь образ с нужными зависимостями. Управляющий канал к исполнителю и авторизация модели проектируются отдельно от доступа к интернету из инструментов. Для режима A заранее проверь доступность разрешённого канала модели. Если длительная проверка требует больше 10 минут, задай её собственный согласованный timeout в пределах внешнего бюджета. При конкуренции воркеров резервируй бюджет общей операцией до запуска и сверяй с фактическим расходом. Не расходуй один и тот же остаток несколько раз.
+The profile's network restrictions apply to the workload. Prepare an image with the required dependencies for the pilot. Design the control channel to the executor and model authentication separately from tool access to the internet. For mode A, verify in advance that the permitted model channel is available. If a long check needs more than 10 minutes, assign it a separate agreed timeout within the outer budget. When workers compete for budget, reserve it through a shared operation before launch and reconcile it against actual usage. Never spend the same remaining balance more than once.
 
-## Приложение B. Порядок реализации и сдачи
+## Appendix B. Implementation and delivery plan
 
-| Этап | Что реализовать | Условие перехода |
+| Stage | What to implement | Condition for advancing |
 |---|---|---|
-| 0. Аудит и baseline | Карта форка, текущие сценарии, определения приёмки и метрик, набор тестовых задач | Обычный режим проверен, исходные показатели получены или явно отмечены как недоступные |
-| 1. Контроллер | Хранилище, миграции, состояния, журнал, очередь, бюджеты, тестовый backend и часы | На искусственных событиях проверены переходы, дедупликация, таймауты и KPI |
-| 2. Сохранение и восстановление | Git-снимки, смысловое состояние, курсоры, восстановление Main Agent, сверка операций | Пройдены тесты прерывания из разделов 4 и 6 |
-| 3. Изоляция | Один backend, worktree, ресурсные границы, запрет fallback, передача роли и чистая проверка | Две задачи изолированы. Утрата RPC не приводит к запуску на хосте |
-| 4. Разрешения | Единая политика и RBAC, срок, отзыв, расширение прав | Отрицательные тесты пройдены до включения автономного режима |
-| 5. Полный цикл | Три роли, RED/GREEN, review, stop policy, очередь интеграции | Одна реальная задача и затем граф из трёх задач проходят сквозные сценарии |
-| 6. Второй backend и наблюдаемость | Тот же контракт для второго режима, экспорт OTel, панели и сравнение | Протокол испытаний каждого backend, повторяемый отчёт и список ограничений |
-| 7. Пилот | До 20 задач, фиксированная конфигурация, контролируемые сбои и сравнение с baseline | Подтверждены завершённые задачи, открытые причины и показатели качества, стоимости и автономности |
+| 0. Audit and baseline | Fork map, current scenarios, acceptance and metric definitions, test task set | Normal mode verified, baseline figures obtained or explicitly marked unavailable |
+| 1. Controller | Storage, migrations, states, log, queue, budgets, test backend and clock | Synthetic events verify transitions, deduplication, timeouts and KPIs |
+| 2. Persistence and recovery | Git snapshots, semantic state, cursors, Main Agent recovery, operation reconciliation | Interruption tests from sections 4 and 6 pass |
+| 3. Isolation | One backend, worktree, resource boundaries, fallback prohibition, role handoff and clean verification | Two tasks are isolated. RPC loss never triggers execution on the host |
+| 4. Permissions | Unified policy and RBAC, expiration, revocation, permission expansion | Negative tests pass before enabling autonomous mode |
+| 5. Full cycle | Three roles, RED/GREEN, review, stop policy, integration queue | End-to-end scenarios pass for one real task and then for a three-task graph |
+| 6. Second backend and observability | Same contract for the second mode, OTel export, dashboards and comparison | Test record for each backend, reproducible report and list of limitations |
+| 7. Pilot | Up to 20 tasks, fixed configuration, controlled failures and baseline comparison | Completed tasks, reasons for open items, and quality, cost and autonomy metrics verified |
 
-Первый сквозной сценарий на этапах 0–2 можно вести на подставном исполнителе. Реальную автономную нагрузку включай после проверки границ. Для независимого тестирования времени используй управляемые часы. По умолчанию тесты не должны требовать платных запросов к модели. Дополнительно проведи разрешённый smoke test с реальной моделью, если доступна. Явно различай результаты симуляции, реального Docker и реальной LLM.
+The first end-to-end scenario in stages 0–2 can use a stub executor. Enable real autonomous workloads after verifying the boundaries. Use a controllable clock for independent timing tests. By default, tests must require no paid model requests. Also run an authorized smoke test with a real model if available. Clearly distinguish results from simulation, real Docker and a real LLM.
 
-### Сквозной приёмочный прогон
+### End-to-end acceptance run
 
-- [ ] Согласовать тестовый milestone один раз. Включить A и B без зависимостей и C с зависимостью от A.
-- [ ] Убедиться, что Reviewer зафиксировал независимый RED до реализации. Проверить отказ в записи утверждённых тестов для Implementer.
-- [ ] Прервать A до ревью, продолжить B, убедиться, что C не получила устаревшую базу. Восстановить A из checkpoint.
-- [ ] Для B вернуть MAJOR. Зафиксировать исходный сбой, добавить регрессию, перепроверить исправление и смежный вход. Оставить SUGGESTION в backlog без нового цикла.
-- [ ] Прервать Main Agent и восстановить его по очереди событий. Проверить, что не возникло второго владельца, двойного списания или повторного merge.
-- [ ] Довести A до локальной интеграции и запустить C. Проверить результаты при конфликте базы и при смене SHA после ревью.
-- [ ] В отдельном прогоне оставить две обязательные проверки заблокированными. Убедиться, что общий статус открыт и бессмысленных повторов нет.
-- [ ] Проверить отсечку бюджета, отзыв разрешения, потерю RPC и очистку только собственных ресурсов. Повторить критические тесты границ для обоих backend.
-- [ ] Сопоставить SQLite, отчёт и метрики. Зафиксировать конфигурацию, реальные команды и доказательства, сохранив конфиденциальность данных.
+- [ ] Approve the test milestone once. Include A and B without dependencies and C dependent on A.
+- [ ] Confirm that the Reviewer recorded an independent RED before implementation. Verify that the Implementer cannot write to approved tests.
+- [ ] Interrupt A before review, continue B and verify that C did not receive a stale base. Restore A from a checkpoint.
+- [ ] Return a MAJOR finding for B. Record the original failure, add a regression test and recheck the fix with the original and a related input. Leave a SUGGESTION in the backlog without starting another cycle.
+- [ ] Interrupt the Main Agent and restore it from the event queue. Verify that there is no second owner, duplicate charge or repeated merge.
+- [ ] Complete local integration of A and start C. Verify outcomes for a base conflict and a SHA change after review.
+- [ ] In a separate run, leave two mandatory checks blocked. Confirm that the overall status remains open and that there are no pointless retries.
+- [ ] Test budget cutoff, approval revocation, RPC loss and cleanup limited to owned resources. Repeat critical boundary tests for both backends.
+- [ ] Cross-check SQLite, the report and the metrics. Record the configuration, actual commands and evidence while preserving data confidentiality.
 
-### Что представить по завершении работы
+### Deliverables
 
-1. Список реализованных и частично реализованных требований 1–8 с привязкой к изменённым файлам, тестам и ревизии.
-2. Инструкцию по сборке, миграциям, включению режима, конфигурации ролей, запуску, просмотру состояния, восстановлению, отмене, очистке и возврату к обычному Codex.
-3. Пример milestone, примеры политики и отчёта, результаты проверок обоих backend с отдельными PASSED, FAILED, SKIPPED и BLOCKED.
-4. Сравнение с baseline по четырём KPI, затратам и дефектам. Указать, какие результаты измерены, оценены или пока недоступны.
-5. Перечень оставшихся рисков и невыполненных проверок. Не объявлять весь проект готовым по результатам одного локального сценария.
+1. A list of fully and partially implemented requirements from sections 1–8, linked to changed files, tests and revision.
+2. Instructions for building, migrating, enabling the mode, configuring roles, launching, inspecting state, recovering, cancelling, cleaning up and returning to normal Codex operation.
+3. A sample milestone, sample policy and report, and verification results for both backends with separate PASSED, FAILED, SKIPPED and BLOCKED outcomes.
+4. A baseline comparison covering the four KPIs, costs and defects. Identify measured, estimated and currently unavailable results.
+5. Remaining risks and outstanding checks. Do not declare the entire project ready on the strength of one local scenario.
 
-### Основание и ориентиры для проверки форка
+### Background and references for auditing the fork
 
-Исходный документ пользователя «Harness improvements for the next iteration» и принятые в обсуждении решения по кастомному Codex. Примеры MOEX L3 служат проверками подхода. Реализовывать сам конвертер в рамках этой спецификации не требуется.
+This specification draws on the user's original document “Harness improvements for the next iteration” and decisions made in discussions about custom Codex. The MOEX L3 examples test the approach. Implementing the converter itself is outside the scope of this specification.
 
-- [Codex Exec Server — протокол, жизненный цикл соединения, файловые и процессные операции](https://github.com/openai/codex/blob/main/codex-rs/exec-server/README.md)
-- [Codex Permissions — границы локальных инструментов и внешних интеграций](https://learn.chatgpt.com/docs/permissions)
-- [Git worktree — общие и индивидуальные метаданные рабочих деревьев](https://git-scm.com/docs/git-worktree)
-- [Docker bind mounts — права и последствия записи в смонтированный каталог](https://docs.docker.com/engine/storage/bind-mounts/)
-- [Docker resource constraints — применение лимитов](https://docs.docker.com/engine/containers/resource_constraints/)
+- [Codex Exec Server — protocol, connection lifecycle, file and process operations](https://github.com/openai/codex/blob/main/codex-rs/exec-server/README.md)
+- [Codex Permissions — boundaries for local tools and external integrations](https://learn.chatgpt.com/docs/permissions)
+- [Git worktree — shared and per-worktree metadata](https://git-scm.com/docs/git-worktree)
+- [Docker bind mounts — permissions and implications of writes to mounted directories](https://docs.docker.com/engine/storage/bind-mounts/)
+- [Docker resource constraints — enforcing limits](https://docs.docker.com/engine/containers/resource_constraints/)
 
-Ссылки на upstream меняются вместе с реализацией. В отчёте аудита укажи проверенный commit и фактические отличия форка.
-
+Upstream references change as the implementation evolves. Record the commit examined and the fork's actual differences in the audit report.

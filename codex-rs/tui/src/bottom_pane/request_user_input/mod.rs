@@ -636,24 +636,17 @@ impl RequestUserInputOverlay {
         let notes_visible = self.notes_ui_visible();
         if self.has_options() {
             if self.selected_option_index().is_some() && !notes_visible {
-                tips.push(shortcut(
-                    "tab",
-                    if spec {
-                        "комментарий"
-                    } else {
-                        "to add notes"
-                    },
-                ));
+                tips.push(shortcut("tab", if spec { "notes" } else { "to add notes" }));
             }
             if self.selected_option_index().is_some() && notes_visible {
                 tips.push(Line::from(
                     [
                         crate::key_hint::key_label_spans("tab"),
-                        vec![if spec { " или " } else { " or " }.dim()],
+                        vec![" or ".dim()],
                         crate::key_hint::key_label_spans("esc"),
                         vec![
                             if spec {
-                                " убрать комментарий"
+                                " clear notes"
                             } else {
                                 " to clear notes"
                             }
@@ -676,7 +669,7 @@ impl RequestUserInputOverlay {
         };
         if let Some(submit_key) = submit_key {
             let submit_tip = if spec {
-                shortcut(&submit_key, "выбрать")
+                shortcut(&submit_key, "select")
             } else if question_count == 1 {
                 shortcut(&submit_key, "to submit answer")
             } else if is_last_question {
@@ -707,11 +700,7 @@ impl RequestUserInputOverlay {
         {
             tips.push(shortcut(
                 &interrupt_key.display_label(),
-                if spec {
-                    "прервать"
-                } else {
-                    "to interrupt"
-                },
+                if spec { "interrupt" } else { "to interrupt" },
             ));
         }
         tips
@@ -3826,8 +3815,9 @@ mod tests {
     #[test]
     fn spec_confirmation_highlights_scope_and_revision_on_narrow_screens() {
         let (tx, _rx) = test_sender();
-        let mut question = question_with_options("submit_spec", "Изменение требований");
-        question.question = "Изменить экспорт отчётов для всех филиалов\n• Добавить CSV\n\nСпека  specs/export\nИзменить requirements.md\n-JSON\n+CSV".into();
+        let mut question = question_with_options("submit_spec", "Requirements change");
+        // The summary follows the user's language even when the fixed labels are English.
+        question.question = "Élargir le rapport pour les bureaux de Zürich\n• Ajouter le CSV\n\nSpec  specs/export\nUpdate requirements.md\n-JSON\n+CSV".into();
         let overlay = RequestUserInputOverlay::new(
             request_event("turn-1", vec![question]),
             tx,
@@ -3839,18 +3829,18 @@ mod tests {
         let mut buf = Buffer::empty(area);
         overlay.render(area, &mut buf);
         let visible = snapshot_buffer(&buf);
-        assert!(visible.contains("Изменение требований"));
+        assert!(visible.contains("Requirements change"));
         assert!(!visible.contains("Question 1/1"));
-        assert!(visible.contains("• Добавить CSV"));
-        assert!(visible.contains("Спека  specs/export"));
-        assert!(visible.contains("выбрать"));
+        assert!(visible.contains("• Ajouter le CSV"));
+        assert!(visible.contains("Spec  specs/export"));
+        assert!(visible.contains("select"));
         let cell = |symbol: &str| buf.content.iter().find(|c| c.symbol() == symbol).unwrap();
-        assert!(cell("э").modifier.contains(ratatui::style::Modifier::BOLD));
-        assert!(cell("ф").modifier.contains(ratatui::style::Modifier::BOLD));
+        assert!(cell("É").modifier.contains(ratatui::style::Modifier::BOLD));
+        assert!(cell("ü").modifier.contains(ratatui::style::Modifier::BOLD));
         assert_eq!(cell("-").fg, Color::Red);
         assert_eq!(cell("+").fg, Color::Green);
         let compact = render_snapshot(&overlay, Rect::new(0, 0, 40, 12));
-        assert!(compact.contains("Изменение требований"));
+        assert!(compact.contains("Requirements change"));
         assert!(!compact.contains("Q1/1"));
     }
 

@@ -1,77 +1,77 @@
-# Решения по Codex Harness
+# Codex Harness decisions
 
-[Требования](requirements.md) · [Общие решения](../decisions.md)
+[Requirements](requirements.md) · [Project decisions](../decisions.md)
 
-## D001. Связь спецификации с исходным ТЗ
+## D001. Relationship to the original specification
 
-1 января 2027 · Принято · Оформление выбрал агент
+1 January 2027 · Accepted · Agent chose the format
 
-Пользователь предоставил готовое ТЗ за пределами рабочей копии. В `requirements.md` зафиксированы границы подготовки документации, а в связанном `codex-harness.md` — требования к продукту. Одна ссылка на локальный файл в Downloads сделала бы спецификацию недоступной в другой рабочей копии. Поэтому содержание требований должно читаться в репозитории самостоятельно.
+The user supplied a complete specification outside the working copy. `requirements.md` defines the scope of the documentation work. The linked `codex-harness.md` contains the product requirements. A link to a local file in Downloads would leave other checkouts without access to the specification. The repository must therefore contain the full requirements.
 
-Исходник v1.0 перенесён целиком. Его SHA-256 равен
+The initial copy included the entire v1.0 source. The SHA-256 of that source was
 `703f4b3ac3ee1f68cbc908e3fe0baa88713b0f6adcc7c817d0cef47abef7946b`.
-Это контрольная сумма исходного текста. У запуска будут собственные версии и хеши политики, тестов и кода.
+This checksum records the original text at the time of verification. Under [project D004](../decisions.md#d004-english-repository-content), the repository now contains an English translation. The external original remains unchanged. Each run will have its own versions and hashes for policy, tests and code.
 
-## D002. Управление и исполнение
+## D002. Control and execution
 
-1 января 2027 · Принято · Выбор пользователя в ТЗ, §§ 1, 4
+1 January 2027 · Accepted · User decision in the specification, §§ 1, 4
 
-Main Agent принимает решения по плану и сбоям, Implementer меняет код, Independent Reviewer независимо выводит критерии и проверяет результат. Переходы, бюджеты, очередь событий и внешние действия контролирует Rust-код. Он может дождаться события без расхода запросов к модели и отклонить устаревшую команду после рестарта. Для восстановления не требуется четвёртая роль LLM.
+The Main Agent makes planning and failure-handling decisions. The Implementer changes the code. The Independent Reviewer derives criteria independently and checks the result. Rust code controls transitions, budgets, the event queue and external actions. It can wait for an event without making model requests and reject a stale command after a restart. Recovery requires no fourth LLM role.
 
-## D003. Два способа изолированного исполнения
+## D003. Two ways to isolate execution
 
-1 января 2027 · Принято · Выбор пользователя в ТЗ, § 2
+1 January 2027 · Accepted · User decision in the specification, § 2
 
-Сохраняем A (Codex в контейнере) и B (центральные сессии и Exec Server) с одним контрактом. При отказе маршрута операция останавливается. Перенос на хост или автоматическая смена backend нарушили бы согласованные границы. В B авторизация модели остаётся у центрального процесса, в A нужен отдельный разрешённый канал. Очерёдность реализации зависит от проверки B на форке. Сравнение потребления ресурсов требует измерений.
+Keep A (Codex in a container) and B (central sessions and Exec Server) under one contract. If the route fails, stop the operation. Falling back to the host or switching backends automatically would violate the agreed boundaries. In B, the central process retains model authorization. A requires a separate authorized channel. The audit of B on the fork determines the implementation order. Comparing resource use requires measurements.
 
-## D004. Согласование в двух режимах
+## D004. Approval in two modes
 
-1 января 2027 · Принято · Выбор пользователя в ТЗ, § 3 и границы задания
+1 January 2027 · Accepted · User decision in the specification, § 3 and task scope
 
-В обычном CLI действуют [D009 и D010](../2026-12-15-spec-workflow/decisions.md#d009-продолжение-в-новом-чате) о продолжении работы в чате. Явно запущенный milestone получает собственное согласование с версией, хешем, сроком и возможностью отзыва. Оно покрывает повторные сессии в пределах прежней цели и оставшегося бюджета. При восстановлении контроллер проверяет актуальные ограничения всех уровней. Это сохраняет возможность отзыва и исключает повторные вопросы на каждое штатное действие. Файл спеки или checkpoint сам по себе прав не даёт. Разрешение на локальную интеграцию отделено от публикации.
+The standard CLI follows [D009 and D010](../2026-12-15-spec-workflow/decisions.md#d009-continuing-in-a-new-chat) for continuing work in chat. An explicitly started milestone receives separate, revocable approval with a version, hash and expiration date. It covers subsequent sessions within the original objective and remaining budget. On recovery, the controller checks current restrictions at every level. This allows revocation without prompting again for every routine action. A specification file or checkpoint alone grants no permissions. Local integration and publication require separate permissions.
 
-## D005. Приёмка привязана к ревизии
+## D005. Acceptance is tied to a revision
 
-1 января 2027 · Принято · Выбор пользователя в ТЗ, §§ 5, 7
+1 January 2027 · Accepted · User decision in the specification, §§ 5, 7
 
-Reviewer фиксирует сценарии до знакомства с отчётом Implementer. Защищённые версии тестов и независимый чистый запуск позволяют обнаружить неполный набор и результаты от другого дерева. Одного успешного кода выхода недостаточно. Контроллер различает принятого кандидата и интегрированный результат. При смене базы он проверяет получившееся дерево, после правки кода требуется новое ревью. MINOR и SUGGESTION уходят в backlog, чтобы предпочтения не продлевали работу.
+The Reviewer records scenarios before seeing the Implementer's report. Protected test versions and an independent clean run expose missing tests and results from a different tree. A successful exit code alone is insufficient. The controller distinguishes an accepted candidate from an integrated result. When the base changes, it checks the resulting tree. Code changes require another review. MINOR and SUGGESTION items go to the backlog so that preferences do not prolong the work.
 
-Это дополняет [D006 о независимом ревью](../2026-12-15-spec-workflow/decisions.md#d006-независимое-ревью) только для milestone. В обычном `/review` сохраняются прежние границы. В milestone Reviewer готовит тесты в отдельной области и передаёт их через контроллер.
+This extends [D006 on independent review](../2026-12-15-spec-workflow/decisions.md#d006-independent-review) only for milestones. Standard `/review` retains its existing scope. During a milestone the Reviewer prepares tests in a separate area and submits them through the controller.
 
-## D006. Восстановление по состоянию и доказательствам
+## D006. Recovery from state and evidence
 
-1 января 2027 · Принято · Выбор пользователя в ТЗ, §§ 4, 6
+1 January 2027 · Accepted · User decision in the specification, §§ 4, 6
 
-Фаза задачи хранится отдельно от состояния исполнения. SQLite фиксирует намерения, события и доставку, Git хранит снимки, раннер выдаёт доказательства. Смысловая запись агента дополняет эти данные. Штатный compaction сохраняется. Поскольку Git, SQLite и внешняя команда не имеют общей транзакции, сначала проверяем объекты, затем публикуем указатель. При неоднозначном исходе сверяем фактический результат. Слепой повтор может выполнить операцию дважды.
+Store the task phase separately from execution state. SQLite records intents, events and delivery. Git holds snapshots and the runner provides evidence. The agent's semantic record supplements these data. Keep standard compaction. Git, SQLite and an external command cannot share a transaction, so verify objects before publishing a pointer. If the outcome is ambiguous, reconcile it with the actual result. A blind retry could execute the operation twice.
 
-## D007. Сопоставимые результаты
+## D007. Comparable results
 
-1 января 2027 · Принято · Выбор пользователя в ТЗ, § 8 и приложения A–B
+1 January 2027 · Accepted · User decision in the specification, § 8 and Appendices A–B
 
-Считаем показатели по уникальным задачам фиксированной выборки из локального журнала. Экспорт и панели могут быть недоступны. Пропуски получают причину, измерения и оценки различаются. Так повторная доставка, дробление задачи или отсутствие тарифа не улучшают показатели искусственно. Профиль A задаёт исходные условия эксперимента. Числа не подтверждают фактический расход и не дают согласия на запуск.
+Calculate metrics from the local event log for unique tasks in a fixed sample. Exports and dashboards may be unavailable. Record a reason for missing data and distinguish measurements from estimates. This prevents duplicate delivery, task splitting or missing prices from artificially improving the metrics. The Appendix A profile sets the initial experimental conditions. Its figures neither establish actual usage nor authorize a run.
 
-## D008. Контрольный прогон до разработки контроллера
+## D008. Baseline run before controller development
 
-1 января 2027 · Принято · Границы выбрал пользователь, методику выбрал агент
+1 January 2027 · Accepted · User chose the scope, agent chose the method
 
-Итерация ограничена этапом 0. Для проверки обычного режима используем штатную сборку и локальные тесты форка с фиктивными данными. Для сравнения будущих запусков готовим воспроизводимый временный Git-репозиторий с независимыми A и B и зависимой от A задачей C. Фиксируем контрольные входы и условия приёмки до работы над контроллером.
+This iteration covers only stage 0. Check standard operation with the regular build and the fork's local tests using dummy data. For comparison with future runs, prepare a reproducible temporary Git repository with independent tasks A and B and task C dependent on A. Record baseline inputs and acceptance criteria before starting controller work.
 
-Платный прогон и доступ к действующим учётным данным для проверки не нужны. Время синтетического теста не измеряет время автономной разработки. Недоступные KPI оставляем без значения с указанием причины и способа последующего измерения согласно D007. Проверку подготовленных материалов поручаем отдельно от их создания.
+These checks require no paid run or access to live credentials. Timing a synthetic test cannot measure autonomous development time. Leave unavailable KPIs unset and record the reason and future measurement procedure under D007. Assign verification of the materials to reviewers independent of their authors.
 
-## D009. Интеграция метрик в конце разработки
+## D009. Metrics integration at the end of development
 
-1 января 2027 · Принято · Выбор пользователя
+1 January 2027 · Accepted · User decision
 
-Пользователь уточнил, что раздел 8 нужно интегрировать в конце. На этапе 1 приложение B предусматривает проверку формул на искусственных событиях. Это позволяет проверить арифметику без подключения сбора метрик. На этапе 6 подключаем расчёт к реальным событиям, экспорт и панели. На этапе 7 сравниваем пилот с исходной версией на сопоставимых задачах по D007. Для контрольного прогона сохраняем привязку к ревизии и выборке из [отчёта этапа 0](baseline.md).
+The user clarified that § 8 should be integrated last. For stage 1, Appendix B calls for checking formulas on synthetic events. This tests the arithmetic without enabling metrics collection. In stage 6, connect calculations to real events and integrate exports and dashboards. In stage 7, compare the pilot against the baseline on comparable tasks under D007. Keep the baseline run tied to the revision and sample in the [stage 0 report](baseline.md).
 
-## D010. Отдельный контроллер для симуляции
+## D010. Separate controller for simulation
 
-1 января 2027 · Принято · Выбор агента в рамках этапа 1
+1 January 2027 · Accepted · Agent decision within stage 1
 
-Для проверки переходов без запуска автономного режима используем отдельную библиотеку Rust/Tokio. Тест явно передаёт путь к временной SQLite для одного milestone и управляет временем. Для локального сценария достаточно хранить согласованное состояние как единый снимок в транзакции с журналом и outbox. Это упрощает проверку общего резерва и зависимостей между задачами. Выделение таблиц под реальные артефакты и операции пересмотрим при реализации восстановления по D006. Изменение общей БД истории CLI затронуло бы штатные сессии без необходимости. Тесты не получают реальные полномочия и не сохраняют пользовательские доказательства. Срок хранения и место постоянных файлов определим перед их использованием.
+Use a separate Rust/Tokio library to test transitions without enabling autonomous mode. The test explicitly supplies a temporary SQLite path for one milestone and controls the clock. For the local scenario, store consistent state as a single snapshot in the same transaction as the event log and outbox. This simplifies checks of shared reservations and dependencies between tasks. Revisit separate tables for real artifacts and operations when implementing recovery under D006. Changing the shared CLI history database would unnecessarily affect standard sessions. Tests receive no real permissions and store no user evidence. Decide the location and retention period for persistent files before using them.
 
-## D011. Версии операций и синтетическая интеграция
+## D011. Operation versions and simulated integration
 
-1 января 2027 · Принято · Выбор агента по результатам независимой проверки D010
+1 January 2027 · Accepted · Agent decision following independent review of D010
 
-При параллельной подготовке двух результатов от одной базы второй мог потерять первую интеграцию. В симуляции вычисляем итоговую ревизию внутри транзакции по актуальной базе. Для реального Git по D005 потребуется повторная проверка изменившегося дерева. Уведомления о ходе работы меняют версию задачи. Поэтому для завершения сверяем номер попытки и версию сохранённого намерения. Использование общей версии для завершения приводило к потере результата при одновременном heartbeat. При выключенной локальной интеграции симуляция заканчивает задачу в ACCEPTED. Бюджет активного времени сессии отделяем от ожидания инструмента и модели по § 6.3. Определение агент-часов в § 8.3 остаётся отдельным.
+When two results were prepared in parallel from the same base, the second integration could discard the first. In simulation, calculate the final revision inside the transaction using the current base. Real Git integration under D005 will require rechecking the changed tree. Progress notifications change the task version, so check the attempt number and the stored intent version at completion. Using the overall task version for completion caused a concurrent heartbeat to invalidate the result. When local integration is disabled, the simulation ends the task at ACCEPTED. Under § 6.3, the active session time budget excludes waits for tools and the model. Agent-hours have a separate definition in § 8.3.

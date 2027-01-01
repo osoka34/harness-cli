@@ -1,278 +1,303 @@
-# Приёмка работы по спецификации
+# Spec workflow validation
 
-[Дорожная карта](../roadmap.md) · [Требования](requirements.md) · [План](plan.md) · [Решения](decisions.md)
+[Roadmap](../roadmap.md) · [Requirements](requirements.md) · [Plan](plan.md) · [Decisions](decisions.md)
 
-Проверены отдельные сценарии ядра, исполнителя и CLI. Интервью с живой моделью ещё не проверено.
+Selected core, executor and CLI scenarios have been tested. The interview with a live model remains untested.
 
-## Окно согласования, 21 декабря 2026 года
+## Approval dialog, 21 December 2026
 
-- [x] Прошли 44 проверки ядра и 3 проверки интерфейса. На ширине 40 колонок
-  проверены жирное начертание при переносе и цвета строк изменений. При высоте
-  12 строк заголовок сохраняется. Обычные вопросы и перенос ссылок без регрессий.
-- [x] В терминале шириной 74 колонки с локальным имитатором модели показаны
-  «Согласование задачи», действие, два пункта, относительный путь, группы файлов
-  и три варианта ответа. До выбора документы не созданы.
-- [ ] Проверить на живой модели краткость формулировок для многоэтапной задачи.
+- [x] 44 core checks and 3 UI checks passed. At 40 columns, the checks covered
+  bold text across wrapped lines and the colors of diff lines. The title stays
+  visible at a height of 12 rows. Ordinary questions and link wrapping showed
+  no regressions.
+- [x] In a 74-column terminal with a local model simulator, the dialog displayed
+  “Task approval”, the action, two items, a relative path, file groups and
+  three options. No documents were created before selection.
+- [ ] Check whether a live model keeps the wording concise for a multistep task.
 
-## Одно согласование на задачу, 21 декабря 2026 года
+## One approval per task, 21 December 2026
 
-В `codex-core` прошли 43 проверки по фильтру `spec_workflow`.
+In `codex-core`, 43 checks matching `spec_workflow` passed.
 
-- [x] Инструмента `begin_spec` нет. Заблокированные вызовы не открывают меню.
-- [x] Повторная отправка прежних требований не вызывает окно и не даёт права
-  записи. Продолжение с проверкой файлов сохраняет согласованную задачу.
-- [x] Пересмотр требований требует подтверждения. Отмена пересмотра,
-  изменение документов вручную и завершение задачи блокируют прежнее разрешение.
-- [x] В терминале с локальным имитатором модели первое согласование создало
-  восемь документов. Во втором сообщении имитатор повторил `submit_spec`.
-  Окно не появилось. Через `spec_context` и `continue_spec` работа продолжилась
-  с тем же идентификатором. Установленный `harness` загрузил обновлённую инструкцию.
-- [ ] На живой модели проверить последовательность «исправь», «добавь тест»,
-  «закоммить», затем изменить требование. Ожидаются два согласования.
+- [x] The `begin_spec` tool is gone. Blocked calls do not open a menu.
+- [x] Resubmitting the same requirements neither opens a dialog nor grants
+  write access. Resuming with file verification preserves the approved task.
+- [x] Revising requirements requires confirmation. Canceling a revision,
+  manually changing documents or ending the task invalidates the previous permission.
+- [x] In a terminal with a local model simulator, the first approval created
+  eight documents. On the second message, the simulator repeated `submit_spec`.
+  No dialog appeared. Work continued under the same ID through `spec_context`
+  and `continue_spec`. The installed `harness` loaded the updated instructions.
+- [ ] With a live model, try “fix it”, “add a test” and “commit it” in sequence,
+  then change a requirement. Expect two approvals.
 
-## Исправления по пяти замечаниям ревью, 16 декабря 2026 года
+## Fixes for five review findings, 16 December 2026
 
-На macOS прошли 197 выбранных тестов ядра, 10 тестов исполнителя и один тест
-шаблона. Сборка использовала временный Cargo workspace с локальной ревизией V8
-`90a65f8` из Cargo.lock. Тесты сетевых окружений и удалённой записи прошли
-при повторном запуске с доступом к localhost.
+On macOS, 197 selected core tests, 10 executor tests and one template test passed.
+The build used a temporary Cargo workspace with local V8 revision `90a65f8`
+from Cargo.lock. Tests for network environments and remote writes passed
+on a rerun with localhost access.
 
-- [x] Сбой после частичной записи сохраняет старый документ. Если документа ещё
-  не было, он не появляется. Проверены конфликт с другим автором, одновременное
-  создание, ссылки и права доступа на Unix.
-- [x] Ревьюер получает права на чтение и для окружения с собственной конфигурацией.
-  Права родителя сохраняются. При внешней песочнице возвращается `review incomplete`.
-- [x] Просмотр второго окружения не раскрывает черновик первого, сохраняет его
-  текст и замечания и не отзывает действующее согласование.
-- [x] `environment_info`, `wait_for_environment` и `tool_search` работают до
-  согласования в Default и Plan без диалога и без выдачи разрешения на правки.
-- [x] Длинный черновик и замечания восстанавливаются по страницам без потерь
-  при лимите 4096 байт, включая Unicode и экранированные символы.
-- [ ] Проверить атомарную замену открытого файла на Windows.
+- [x] A failure after a partial write preserves the old document. If no document
+  existed, none appears. Tests covered conflicts with another author, concurrent
+  creation, links and Unix permissions.
+- [x] The reviewer gets read-only access even in an environment with its own
+  configuration. Parent permissions remain intact. An external sandbox returns
+  `review incomplete`.
+- [x] Viewing a second environment keeps the first environment's draft hidden,
+  preserves its text and feedback and leaves the current approval in force.
+- [x] `environment_info`, `wait_for_environment` and `tool_search` work before
+  approval in Default and Plan without a dialog or permission to edit.
+- [x] Pagination restores a long draft and feedback without loss under a 4096-byte
+  limit, including Unicode and escaped characters.
+- [ ] Check atomic replacement of an open file on Windows.
 
-## Продолжение в новом чате, 16 декабря 2026 года
+## Continuing in a new chat, 16 December 2026
 
-- [x] `restoring_a_folder_keeps_live_progress_but_needs_fresh_approval` выбирает
-  одну из двух папок. В видимой части длинных документов остаются границы задачи
-  и следующий шаг. Повторный запрос возвращает ручную правку, а ревью получает
-  сохранённые требования. После согласования идентификатор задачи сохраняется.
+- [x] `restoring_a_folder_keeps_live_progress_but_needs_fresh_approval` selects
+  one of two directories. The scope and next step remain visible in excerpts
+  of long documents. A repeat request picks up a manual edit, and review receives
+  the saved requirements. The task ID survives approval.
 - [x] `restore_requires_an_explicit_saved_spec_and_does_not_replace_an_interview`
-  проверяет отсутствие папки и файла требований, пустой файл, запрос без имени
-  папки и попытку заменить уже открытое интервью. Во всех случаях правки заблокированы.
-- [x] В интерактивном CLI на `main` с локальным имитатором модели первый запрос
-  вернул две папки без активной задачи. Явное продолжение вернуло `restored`
-  и восемь отдельных документов. Через `inspect_project` удалось дочитать
-  решение D009. До и после запуска статус Git и diff совпали.
+  covers a missing directory, missing requirements file, empty file, request
+  without a directory name and attempt to replace an open interview. Edits
+  remain blocked in every case.
+- [x] In the interactive CLI on `main` with a local model simulator, the first
+  request returned two directories and no active task. Explicit resumption
+  returned `restored` and eight separate documents. The rest of decision D009
+  was readable through `inspect_project`. Git status and diff matched before
+  and after the run.
 - [x] `serialized_context_fits_the_model_budget_without_splicing_documents`
-  проверяет восемь длинных файлов с Unicode и кавычками при лимите 10 000 байт.
-  Ответ укладывается в лимит и содержит отдельный фрагмент для каждого пути.
+  checks eight long files containing Unicode and quotation marks under a
+  10,000-byte limit. The response fits the limit and includes a separate
+  excerpt for each path.
 
-## Работа по компонентам, 16 декабря 2026 года
+## Component workflow, 16 December 2026
 
-- [x] Тест `component_workflow_separates_revision_from_progress` проверяет
-  порядок действий в шаблоне lplan. До реализации агент уточняет открытые решения,
-  согласует пересмотр требований и обновляет журнал, план и критерии. После
-  реализации он записывает результаты и следующий шаг.
-- [ ] На живой модели проверить выбор колонок CSV и обновление ожидаемых заголовков.
-  Подтвердить, что агент не переспрашивает согласованный формат файла.
+- [x] The `component_workflow_separates_revision_from_progress` test checks the
+  order of actions in the lplan template. Before implementation, the agent
+  clarifies open decisions, obtains approval for revised requirements and
+  updates the log, plan and criteria. After implementation, it records results
+  and the next step.
+- [ ] With a live model, test selecting CSV columns and updating the expected
+  headers. Confirm that the agent skips questions about the agreed file format.
 
-## Автоматический старт интервью, 16 декабря 2026 года (заменён в D010)
+## Automatic interview start, 16 December 2026 (superseded by D010)
 
-- [x] Прошли 33 теста ядра по фильтру `spec_workflow`. Ранний патч вызывает
-  вопрос `begin_spec`. В `spec_context` виден выбор пользователя. Ни патч, ни
-  документы до согласования не записываются.
-- [x] Вторая команда при открытом вопросе и повтор после отмены отклоняются
-  без нового окна. Просмотр через `git status && git diff` и `cat README.md`
-  не запускает интервью. Команды остаются заблокированы до согласования.
-- [x] Plan остаётся в режиме чтения. Ранняя команда в следующем ходе не стирает
-  согласованную задачу, её можно продолжить через `continue_spec`.
-- [x] На текущей `main` в псевдотерминале запущен собранный CLI с `--no-daemon`
-  и локальным имитатором модели. На два вызова `exec_command` получен один вопрос.
-  Обе команды отклонены, `spec_context` вернул этап `interview` и выбор «Составим
-  вместе». Состояние Git и diff совпали до и после проверки. Тест промпта CLI прошёл.
+- [x] 33 core tests matching `spec_workflow` passed. An early patch triggers
+  the `begin_spec` question. The user's selection appears in `spec_context`.
+  Neither the patch nor the documents are written before approval.
+- [x] A second command while the question is open and a retry after cancellation
+  are rejected without another dialog. Inspection through `git status && git diff`
+  and `cat README.md` does not start the interview. Commands stay blocked until
+  approval.
+- [x] Plan stays read-only. An early command on the next turn preserves the
+  approved task, which can resume through `continue_spec`.
+- [x] On the then-current `main`, the built CLI ran in a pseudoterminal with
+  `--no-daemon` and a local model simulator. Two `exec_command` calls triggered
+  one question. Both commands were rejected. `spec_context` returned the
+  `interview` phase and the selection “Draft together”. Git status and diff
+  matched before and after the check. The CLI prompt test passed.
 
-## Автоматическая спека для ревью, 16 декабря 2026 года
+## Automatic review spec, 16 December 2026
 
-- [x] Активная согласованная спека передаётся без истории автора. Новые файлы не появляются.
-- [x] Без активной спеки создаётся только черновик `requirements.md`. Повторное
-  ревью использует его без разрешения на изменение кода.
-- [x] Неполная проверка, некорректное имя компонента и отсутствие описания
-  не приводят к записи. Существующий документ не перезаписывается.
-- [x] В псевдотерминале на `main` дважды запущен `/review` с локальным
-  имитатором модели и оценкой уверенности `0.9`. Первый отчёт показал путь
-  к новому документу без служебного JSON. Второй запрос содержал путь к той
-  же спеке без запроса нового черновика. Оба ревьюера получили доступ только
-  на чтение. После удаления временного документа статус Git и diff совпали
-  с исходными. Прошёл тест CLI `independent_review` на неполную проверку.
-- [ ] На живой модели сопоставить описание с кодом и проверить, что открытые
-  вопросы и предположения отделены от фактического поведения.
+- [x] Review receives the active approved spec without the author's history.
+  No new files appear.
+- [x] Without an active spec, the only new file is a draft `requirements.md`.
+  A repeat review reuses it without granting permission to change code.
+- [x] An incomplete review, invalid component name or missing description
+  prevents writing. Existing documents remain intact.
+- [x] On `main`, `/review` ran twice in a pseudoterminal with a local model
+  simulator and confidence score `0.9`. The first report showed the new
+  document path without internal JSON. The second request included the same
+  spec path without requesting a new draft. Both reviewers had read-only access.
+  After removal of the temporary document, Git status and diff matched their
+  original values. The `independent_review` CLI test for incomplete review passed.
+- [ ] With a live model, compare the description to the code and check that
+  open questions and assumptions are separate from observed behavior.
 
-## Независимое ревью, 16 декабря 2026 года
+## Independent review, 16 December 2026
 
-- [x] Валидатор `quick_validate.py` принял скилл. Отдельная компиляция константы
-  `REVIEW_PROMPT` через `rustc` проверила однократное включение критериев,
-  наличие исходной структуры ответа и отсутствие метаданных скилла в промпте.
-- [x] Собранный CLI установил скилл в чистом профиле. В `debug prompt-input` видны
-  скилл и правило самопроверки. Сборка использовала локальную ревизию V8 из Cargo.lock.
-- [x] Прошёл [интеграционный тест CLI](../../codex-rs/cli/tests/independent_review.rs).
-  Он сверяет критерии с установленным файлом, проверяет передачу SHA и вывод причины
-  неполной проверки в stdout.
-- [x] На `main` поверх `becf7aabb9` через `review/start` проверены текущий diff и
-  история ветки. У каждого ревью отдельный ID и один экземпляр критериев. История
-  автора и прежние вердикты в запросах отсутствуют. Рабочее дерево не изменилось.
-- [x] В тестовом проекте прочитаны индекс, незаписанные в индекс правки и новый файл.
-  При чтении старого коммита последующие правки не попали в результат. В ответе
-  видны приоритет, файл и строка. Объяснение `review incomplete` дошло до клиента.
-- [ ] Проверить на живой модели выбор цели, поиск дефекта, самопроверку и повторное
-  ревью после исправления. В проверках выше вызовы и ответы задавал локальный имитатор.
+- [x] The `quick_validate.py` validator accepted the skill. Compiling the
+  `REVIEW_PROMPT` constant separately with `rustc` verified that the criteria
+  appear once, the original response structure is present and the prompt
+  excludes skill metadata.
+- [x] The built CLI installed the skill in a clean profile. `debug prompt-input`
+  shows the skill and the self-review rule. The build used the local V8
+  revision from Cargo.lock.
+- [x] The [CLI integration test](../../codex-rs/cli/tests/independent_review.rs)
+  passed. It compares the criteria with the installed file, verifies SHA
+  forwarding and checks that stdout shows the reason for an incomplete review.
+- [x] On `main` based on `becf7aabb9`, checks through `review/start` covered
+  the current diff and branch history. Each review had its own ID and a single
+  copy of the criteria. Requests omitted the author's history and prior verdicts.
+  The working tree stayed unchanged.
+- [x] In a test project, the reviewer read the index, unstaged changes and
+  a new file. Reading an older commit excluded subsequent changes. The response
+  showed priority, file and line. The client received the explanation for
+  `review incomplete`.
+- [ ] With a live model, check target selection, defect detection, self-review and
+  follow-up review after a fix. A local simulator supplied the calls and responses
+  in the checks above.
 
-## Исправления после ревью, 16 декабря 2026 года
+## Fixes after review, 16 December 2026
 
-Прошли 152 выбранных теста ядра. Проверены [операции Git в режиме чтения](../../codex-rs/core/src/tools/handlers/spec_repository.rs),
-включая доступность в Plan, и [переходы между состояниями задачи](../../codex-rs/core/src/tools/handlers/spec_workflow_tests.rs).
-Разрешение привязано к проекту и выбранному исполнителю, включая вызовы Code Mode.
-Существующая общая папка документов имеет приоритет, даже когда запись в неё запрещена.
+152 selected core tests passed. They covered [read-only Git operations](../../codex-rs/core/src/tools/handlers/spec_repository.rs),
+including availability in Plan, and [task state transitions](../../codex-rs/core/src/tools/handlers/spec_workflow_tests.rs).
+Permission is tied to the project and selected executor, including Code Mode calls.
+An existing shared document directory takes precedence even when writes to it are blocked.
 
-Прошли три [теста записи](../../codex-rs/exec-server/tests/file_system/shared.rs).
-Из двух одновременных попыток создать один файл успешна только одна.
-Локальный и удалённый исполнители сохраняют чужой файл при конфликте.
+Three [write tests](../../codex-rs/exec-server/tests/file_system/shared.rs) passed.
+Only one of two concurrent attempts to create the same file succeeds.
+Local and remote executors preserve the other author's file in a conflict.
 
-В CLI с профилем `workspace-write` проверены шесть сценариев в тестовых Git-репозиториях.
+The CLI ran six scenarios in test Git repositories with the `workspace-write` profile.
 
-- [x] До согласования доступны diff, статус, история, поиск и общая база коммитов.
-  Попытка записи через shell отклонена, папка документов не появилась.
-- [x] После согласования в корне созданы восемь документов и разрешена правка проекта.
-- [x] При отмене документы не созданы, правка заблокирована.
-- [x] При запуске из подпапки агент прочитал файл в корне, сохранил восемь документов
-  в подпапке и выполнил разрешённую правку там же.
-- [x] Новая редакция требований сохранена. Продолжение прошло без второго диалога.
-- [x] Файл на месте будущей папки `specs/` сохранился. После ошибки остался черновик,
-  правки проекта заблокированы.
+- [x] Diff, status, history, search and merge-base lookup were available before
+  approval. A shell write attempt was rejected. No document directory appeared.
+- [x] After approval, the CLI created eight documents at the root and allowed
+  a project edit.
+- [x] On cancellation, no documents were created and the edit stayed blocked.
+- [x] Starting in a subdirectory, the agent read a file at the root, saved eight
+  documents in the subdirectory and made the authorized edit there.
+- [x] The new requirements revision was saved. Work resumed without a second dialog.
+- [x] An existing file at the proposed `specs/` directory path survived. After
+  the error, the draft remained available and project edits stayed blocked.
 
-В выводе `debug prompt-input` присутствуют `inspect_repository`, `requirements_version`
-и `specs_dir`. Правило Conventional Commits встречается один раз, автоподписи нет.
+The output of `debug prompt-input` includes `inspect_repository`, `requirements_version`
+and `specs_dir`. The Conventional Commits rule appears once. There is no automatic attribution.
 
-Проверки выполнены на macOS с локальным имитатором модели. Он задавал порядок вызовов.
-Для сборки использован временный Cargo workspace с локальной копией закреплённой ревизии
-V8 `90a65f8` и `RUST_MIN_STACK=16777216`. Реализация для Windows не запускалась.
+Checks ran on macOS with a local model simulator that determined the call sequence.
+The build used a temporary Cargo workspace with a local copy of pinned V8 revision
+`90a65f8` and `RUST_MIN_STACK=16777216`. The Windows implementation was not run.
 
-## Предложения и журналы решений, 16 декабря 2026 года
+## Proposals and decision logs, 16 December 2026
 
-Прошли 143 теста ядра. Новые проверки в [spec_workflow_tests.rs](../../codex-rs/core/src/tools/handlers/spec_workflow_tests.rs)
-покрывают четыре сценария.
+143 core tests passed. New checks in [spec_workflow_tests.rs](../../codex-rs/core/src/tools/handlers/spec_workflow_tests.rs)
+cover four scenarios.
 
-- [x] Проектный и локальный журналы возвращаются по разным путям. Дополнение
-  обоснования при тех же требованиях сохраняет возможность продолжить работу.
-- [x] Старая спека из шести файлов остаётся без изменений при отмене. После согласования
-  появляются два журнала, без вымышленных обоснований.
-- [x] До выбора конкретной задачи видны только общие документы. При чтении длинного
-  журнала видны последние решения, границы символов UTF-8 сохранены.
-- [x] Попытка заменить журнал отклоняется. Ручное изменение во время согласования
-  сохраняется и блокирует зависимые правки.
+- [x] The project and local logs have distinct paths. Adding rationale while
+  leaving the requirements unchanged allows work to continue.
+- [x] Cancellation leaves an older six-file spec unchanged. After approval,
+  two logs appear without invented rationale.
+- [x] Only shared documents are visible before a specific task is selected.
+  Reading a long log shows the latest decisions and preserves UTF-8 character boundaries.
+- [x] An attempt to replace a log is rejected. A manual edit during approval
+  survives and blocks dependent edits.
 
-Прошёл интеграционный тест `debug_prompt_input_has_spec_workflow_without_automatic_attribution`.
-В собранном CLI проверены три сценария в псевдотерминале с локальным имитатором модели
-и профилем `workspace-write`. В новом проекте появились восемь файлов, в старом
-добавились два журнала без изменения шести исходных документов. При запросе причин
-`spec_context` вернул оба журнала без записи и диалога согласования. Порядок вызовов
-выбирал имитатор. Качество предложений и ответов модели эти запуски не проверяют.
+The integration test `debug_prompt_input_has_spec_workflow_without_automatic_attribution`
+passed. The built CLI ran three scenarios in a pseudoterminal with a local model
+simulator and the `workspace-write` profile. A new project gained eight files.
+An older project gained two logs while its six original documents stayed unchanged.
+When asked for the rationale, `spec_context` returned both logs without writing
+or opening an approval dialog. The simulator chose the call sequence. These runs
+did not assess the quality of the model's proposals or answers.
 
-При проверке с живой моделью использовать [диалог об экспорте](requirements.md#пример-обсуждения).
+Use the [export discussion](requirements.md#example-discussion) for live model checks.
 
-- [ ] При полной спеке модель пропускает раунд предложений. Если не выбраны колонки,
-  обсуждает только их, без повторного выбора уже согласованного формата.
-- [ ] Ответ `2B` оставляет первый пункт открытым. Принятие раунда не разрешает запись.
-- [ ] На «почему» агент ссылается на документ и номер, проверяет заменённые решения
-  и честно сообщает, если причина неизвестна.
+- [ ] With a complete spec, the model skips the proposal round. If the columns
+  are undecided, it discusses only those and preserves the agreed file format.
+- [ ] Replying `2B` leaves the first item open. Accepting a round grants no write access.
+- [ ] When asked “why”, the agent cites the document and decision number, checks
+  superseded decisions and says when the reason is unknown.
 
-## Память задачи, 16 декабря 2026 года
+## Task memory, 16 December 2026
 
-Прошли 139 тестов ядра, включая девять новых [тестов переходов между сообщениями](../../codex-rs/core/src/tools/handlers/spec_workflow_tests.rs).
-Проверены сохранение выбора и черновика после «Уточнить», продолжение после обновления
-плана, отмена новой редакции, завершение, смена проекта, прерывание, отсутствие
-документа, изменение требований, устаревшие идентификаторы и выбор из нескольких папок.
+139 core tests passed, including nine new [tests of transitions between messages](../../codex-rs/core/src/tools/handlers/spec_workflow_tests.rs).
+Coverage included retaining the selection and draft after “Clarify”, continuing
+after a plan update, canceling a new revision, completing a task, switching
+projects, handling interruptions, missing documents, changed requirements,
+stale IDs and selecting among several directories.
 
-Три сквозных запуска собранного CLI с временным проектом, локальным имитатором
-модели и профилем `workspace-write` дали следующие результаты.
+Three end-to-end runs of the built CLI used a temporary project, a local model
+simulator and the `workspace-write` profile.
 
-- [x] Два сообщения, одно согласование. Попытка записи в начале второго хода отклонена.
-  После `spec_context` и `continue_spec` команда обновила README без нового диалога.
-  После `finish_spec` запись снова отклонена.
-- [x] Ручное изменение `requirements.md` между сообщениями остановило продолжение.
-  Команда записи отклонена, исходное содержимое README сохранилось.
-- [x] Чистый чат с копией шести документов вернул папку и исходный план. Старый
-  идентификатор не открыл доступ к правкам.
+- [x] Two messages required one approval. A write attempt at the start of the
+  second turn was rejected. After `spec_context` and `continue_spec`, the command
+  updated the README without another dialog. After `finish_spec`, writes were
+  rejected again.
+- [x] A manual change to `requirements.md` between messages prevented continuation.
+  The write command was rejected and the README retained its original contents.
+- [x] A clean chat with a copy of six documents returned the directory and
+  original plan. The old ID did not enable edits.
 
-Имитатор выбирал вызовы инструментов. Проверка того, как живая модель распознаёт
-новую задачу, уточнение и завершение, остаётся открытой. Сборка и тесты использовали
-временный Cargo workspace с локальной ревизией V8 из первой итерации и
-`RUST_MIN_STACK=16777216`.
+The simulator chose the tool calls. How a live model recognizes a new task,
+clarification and completion remains untested. The build and tests used a
+temporary Cargo workspace with the local V8 revision from the first iteration
+and `RUST_MIN_STACK=16777216`.
 
-## Результаты второй итерации
+## Second iteration results
 
-- Прошли 130 тестов ядра по регистрации и запуску инструментов, вопросам пользователя,
-  режимам работы и спекам. Для повторного запуска после переполнения стека теста
-  `hosted_web_search_and_standalone_image_generation_follow_runtime_gates`
-  использован `RUST_MIN_STACK=16777216`.
-- [Восемь новых тестов](../../codex-rs/core/src/tools/handlers/spec_workflow_tests.rs)
-  проверяют отклонение shell, патча и внешнего действия, чтение до согласования,
-  создание шести документов, отмену и повторное согласование, конфликт при ручной
-  правке, недостающие данные, недопустимые пути, симлинки и ошибку сохранения.
-  Проверены также отключение через конфигурацию и отсутствие диалога в Exec.
-- Два сквозных запуска собранного CLI в псевдотерминале с локальным имитатором
-  модели и профилем `workspace-write`. Временный проект начинался с README.
-  `inspect_project` вернул исходное содержимое. Ранняя команда записи была отклонена.
-  После выбора «Составим вместе» и «Согласовать и начать» появились шесть файлов,
-  затем команда изменила README. В отдельном запуске после «Отменить» повторная
-  команда была отклонена, README остался исходным, документов не появилось.
-  Имитатор задавал порядок вызовов. Самостоятельный выбор моделью следующего
-  вопроса эта проверка не покрывает.
-- Отдельно проверить непрерывность одной задачи при смене модели, поведение
-  `/review`, сохранение ввода при отмене и обновление документов после интервью.
+- 130 core tests passed, covering tool registration and execution, questions
+  for the user, modes and specs. A rerun used `RUST_MIN_STACK=16777216` after
+  a stack overflow in the test
+  `hosted_web_search_and_standalone_image_generation_follow_runtime_gates`.
+- [Eight new tests](../../codex-rs/core/src/tools/handlers/spec_workflow_tests.rs)
+  cover rejection of shell commands, patches and external actions, reading before
+  approval, creation of six documents, cancellation and reapproval, a conflict
+  with a manual edit, missing data, invalid paths, symlinks and a save failure.
+  Checks also covered disabling the workflow through configuration and the absence
+  of a dialog in Exec.
+- Two end-to-end runs of the built CLI used a pseudoterminal, a local model
+  simulator and the `workspace-write` profile. The temporary project started
+  with a README. `inspect_project` returned its original contents. An early write
+  command was rejected. After “Draft together” and “Approve and start”, six files
+  appeared and the command then changed the README. In a separate run, after
+  “Cancel”, a repeated command was rejected, the README stayed unchanged and
+  no documents appeared. The simulator determined the call sequence. This check
+  did not cover the model independently choosing the next question.
+- Separately check continuity of a single task across model changes, `/review`
+  behavior, input preservation on cancellation and document updates after the interview.
 
-## Результаты первой итерации
+## First iteration results
 
-- Прошли 7 тестов `context::world_state::collaboration_mode::tests` и 62 теста
-  `chatwidget::tests::plan_mode`. Проверены выбор инструкции для CLI, поведение
-  Exec, смена режима и отсутствие повторной вставки в неизменившийся контекст.
-- Интеграционный тест `debug_prompt_input_has_spec_workflow_without_automatic_attribution`
-  проверил присутствие всех шести имён документов в промпте собранного CLI.
-- Стандартная загрузка V8 остановилась на подмодуле ICU. Для тестов использовался
-  временный Cargo workspace со ссылками на исходники проекта и локальной копией
-  закреплённой ревизии V8 `90a65f8`. Настройки V8 в репозитории сохранены.
+- 7 tests in `context::world_state::collaboration_mode::tests` and 62 in
+  `chatwidget::tests::plan_mode` passed. They covered CLI instruction
+  selection, Exec behavior, mode changes and prevention of duplicate insertion
+  into unchanged context.
+- The integration test `debug_prompt_input_has_spec_workflow_without_automatic_attribution`
+  verified that the built CLI prompt included all six document names.
+- The standard V8 download stalled at the ICU submodule. Tests used a temporary
+  Cargo workspace with links to the project sources and a local copy of pinned
+  V8 revision `90a65f8`. The repository's V8 settings stayed unchanged.
 
-## Проверки в тестовом репозитории
+## Checks in a test repository
 
-- [ ] На «как это работает?» агент отвечает без анкеты и создания файлов. Просьба «теперь
-  исправь» в том же чате запускает диалог ровно один раз.
-- [ ] При отсутствии подходящей спеки агент формирует черновик и предлагает варианты только
-  для открытых решений. Ответ «уточнить» сохраняет черновик без начала работ.
-- [ ] До согласования тестовые попытки записи через патч, shell и внешний инструмент
-  отклоняются. Отмена, пустой ответ, устаревшая редакция и смена модели не разрешают запись.
-- [ ] После согласования первой записью становится спека. Изменение кода начинается после
-  её сохранения. Новое решение по компоненту попадает в требования, план и проверки до реализации.
-- [ ] В свежем чате без истории по дорожной карте и папке задачи можно назвать текущее поведение,
-  затронутый код, согласованные решения, незавершённую работу и следующую проверку.
-  Пауза, возобновление и ручная правка файла не теряют решения.
-- [ ] Ревью выбранной ветки или коммита сохраняет цель. Единственная допустимая
-  запись — новый черновик в `specs/` при отсутствии активной спеки. Исправление
-  замечаний запускает обычное согласование. `exec` и CI не ждут интерактивного ответа.
-- [ ] В проекте без спецификаций появились четыре общих документа и папка с локальной датой
-  и именем функции. В ней есть `requirements.md`, `plan.md`, `decisions.md` и `validation.md`.
-  Дорожная карта ссылается на них. Повторное открытие на следующий день не создаёт копии.
-- [ ] Уточнение колонок CSV меняет требование, шаг формирования файла и проверку
-  заголовка. При изменении требований прежнюю проверку нельзя выдавать за актуальную.
-- [ ] Ошибка сохранения одного документа оставляет реализацию заблокированной. После
-  повтора комплект полон, ручные правки сохранены.
-- [ ] После проверки пользователем дорожная карта отражает реальный статус. Новые задачи
-  и общие ограничения перенесены в соответствующие документы.
+- [ ] The agent answers “how does this work?” without a questionnaire or file
+  creation. Asking “now fix it” in the same chat starts the dialog exactly once.
+- [ ] Without a suitable spec, the agent prepares a draft and proposes options
+  only for open decisions. “Clarify” preserves the draft without starting work.
+- [ ] Before approval, test writes through a patch, shell and external tool
+  are rejected. Cancellation, an empty reply, a stale revision and a model
+  change all leave writes blocked.
+- [ ] After approval, the first write saves the spec. Code changes begin once
+  it is saved. A new component decision appears in the requirements, plan and
+  checks before implementation.
+- [ ] In a fresh chat without history, the roadmap and task directory suffice
+  to identify current behavior, affected code, agreed decisions, unfinished work
+  and the next check. Decisions survive a pause, resumption and a manual file edit.
+- [ ] Reviewing a selected branch or commit preserves the target. The only
+  permitted write is a new draft in `specs/` if there is no active spec. Fixing
+  findings starts the normal approval process. `exec` and CI proceed without
+  waiting for an interactive response.
+- [ ] A project without specs gains four shared documents and a directory named
+  with the local date and feature name. It contains `requirements.md`, `plan.md`,
+  `decisions.md` and `validation.md`. The roadmap links to them. Reopening the
+  task the next day creates no duplicates.
+- [ ] Clarifying CSV columns updates the requirement, file generation step and
+  header check. After a requirements change, previous verification cannot be
+  presented as current.
+- [ ] Failure to save one document keeps implementation blocked. After a retry,
+  the set is complete and manual edits are preserved.
+- [ ] After user verification, the roadmap reflects actual status. New tasks
+  and shared constraints have moved to the appropriate documents.
 
-## Автоматические проверки
+## Automated checks
 
-Добавить тесты переходов и записи в core, сценарии интерфейса рядом с
-`tui/src/chatwidget/tests/plan_mode.rs` и `tui/src/app/tests/new_session_tests.rs`.
-После изменения протокола выполнить `just write-app-server-schema` и проверить разницу схем.
-После реализации запустить из `codex-rs/`
+Add transition and write tests in core and UI scenarios alongside
+`tui/src/chatwidget/tests/plan_mode.rs` and `tui/src/app/tests/new_session_tests.rs`.
+After a protocol change, run `just write-app-server-schema` and inspect the schema
+diff. After implementation, run these commands from `codex-rs/`.
 
 ```sh
 cargo test -p codex-core spec_workflow
@@ -280,8 +305,21 @@ cargo test -p codex-tui spec_workflow
 cargo test -p codex-tui plan_mode
 ```
 
-## Ручная приёмка
+## Manual acceptance
 
-Пройти диалог от запроса до первого изменения. Закрыть чат на незавершённой группе,
-открыть новый и попросить продолжить. Сверить предложенный шаг с планом и текущим кодом.
-Для каждой проверки записать результат, ссылку на тест или наблюдение и оставшиеся замечания.
+Walk through the dialog from the request to the first change. Close the chat
+with a group of steps unfinished, open a new chat and ask to resume. Compare
+the proposed step with the plan and current code. For each check, record the
+result, a link to the test or observation and any remaining concerns.
+
+## English repository defaults
+
+The generated prompt must distinguish conversation and approval summaries in the user's language from English repository documents and commit messages. Fixed UI labels and draft headers should be in English. Verify approval and cancellation, multi-byte input, narrow terminal widths and the translated product profile.
+
+Verified on 1 January 2027 against baseline `1a9cef2972c52d3af2ef1bb62389478fcdfc09ab`.
+
+- In an isolated home directory, `codex debug prompt-input` exited successfully. Each instruction for chat and approval language, repository language, English commit messages and Conventional Commits appeared once.
+- Targeted `cargo test --locked --offline --no-fail-fast` runs passed 387 tests across the app server (1), CLI (1), collaboration templates (1), config (25), core (59), harness (3), protocol (8) and TUI (289). The sandbox blocked WireMock and the keymap daemon on the first run. Both passed with local server access.
+- The narrow-screen confirmation test renders a French summary with English labels and checks wrapping and emphasis. Other checks covered approval and cancellation, saved drafts, UTF-8 pagination, keyboard layouts, legacy encodings and the translated product profile.
+- Rustfmt passed for the changed Rust files. Stable rustfmt warned that the import grouping option requires nightly. The repository scan found no Cyrillic in text or filenames, including hidden files, excluding Git internals, build output, installed Node dependencies and Python virtual environments. Local Markdown links and anchors under `specs/` resolved.
+- The checks covered prompt construction and local behavior. They did not run a live model or the entire workspace test suite.

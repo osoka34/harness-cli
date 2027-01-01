@@ -857,7 +857,14 @@ mod tests {
                 assert!(error.to_string().contains("unknown key"));
             }
         }
-        for binding in ["с", "ctrl-с", "界", "shift-Ф", "ctrl-x é", "alt-y"] {
+        for binding in [
+            "\u{0441}",
+            "ctrl-\u{0441}",
+            "界",
+            "shift-\u{0424}",
+            "ctrl-x é",
+            "alt-y",
+        ] {
             let config = format!("[list]\nmove_down = '{binding}'");
             let parsed = toml::from_str::<TuiKeymap>(&config).expect("visible shortcut");
             assert_eq!(

@@ -1,37 +1,40 @@
-# Решения по нейтральным ответам и Git
+# Decisions on neutral responses and Git
 
-[Требования](requirements.md) · [План](plan.md) · [Приёмка](validation.md)
+[Requirements](requirements.md) · [Plan](plan.md) · [Validation](validation.md)
 
-## D001. Сохранить пользовательские подписи
+## D001. Preserve user signatures
 
-15 декабря 2026 · Принято · Границы задачи задал пользователь, способ выбрал агент
+15 December 2026 · Accepted · Scope set by the user, approach chosen by the agent
 
-Пользователь попросил убрать автоматическую атрибуцию и рекламу из подсказок и ответов.
-Отключили навязывание подписи при формировании инструкций. Сохранили исходный текст
-коммитов и PR, подписи авторов, технические названия и адреса. Удаление упоминаний
-по всему тексту могло бы исказить явно указанные автором сведения или команды настройки.
+The user asked to remove automatic attribution and advertising from tips and
+responses. We disabled mandatory attribution when generating instructions. We
+preserved the original commit and PR text, author signatures, technical names
+and addresses. Stripping mentions throughout the text could distort information
+the author explicitly supplied or alter setup commands.
 
-## D002. Формат сообщений коммитов
+## D002. Commit message format
 
-16 декабря 2026 · Принято · Формат выбрал пользователь, набор типов выбрал агент
+16 December 2026 · Accepted · Format chosen by the user, types chosen by the agent
 
-Пользователь хочет единообразные сообщения по Conventional Commits. Стандарт
-задаёт смысл `feat` и `fix` и допускает другие типы. Для харнесса выбрали
-`feat`, `fix`, `refactor`, `perf`, `docs`, `test`, `style`, `build`, `ci`, `chore` и `revert`.
-По префиксу можно отличить изменение поведения от рефакторинга или обслуживания.
+The user wants consistent messages following Conventional Commits. The standard
+defines `feat` and `fix` and allows additional types. For the harness, we chose
+`feat`, `fix`, `refactor`, `perf`, `docs`, `test`, `style`, `build`, `ci`, `chore` and `revert`.
+The prefix distinguishes behavior changes from refactoring or maintenance.
 
-Правило действует уже при предложении сообщения в чате. При создании AGENTS.md
-через `/init` из истории Git можно брать совместимые названия компонентов.
-Старые заголовки без типа не должны становиться образцом. Git-хуки не устанавливаем,
-чтобы не менять процесс ручных коммитов. Сохраняем подписи согласно [D001](#d001-сохранить-пользовательские-подписи).
+The rule applies as soon as the agent suggests a message in chat. When generating
+AGENTS.md through `/init`, the agent may reuse compatible component names from
+Git history. Older subjects without a type should never serve as examples.
+We leave Git hooks uninstalled to preserve the manual commit workflow. Preserve
+signatures under [D001](#d001-preserve-user-signatures).
 
-## D003. Рекламные подсказки из каталога моделей
+## D003. Promotional tips from the model catalog
 
-16 декабря 2026 · Принято · Реализация агента
+16 December 2026 · Accepted · Agent implementation
 
-При запуске CLI после очистки локальных подсказок снова появилась реклама GPT-6.1.
-Её источник — поле `availability_nux` каталога моделей. Терминал подставлял его
-вместо обычного совета. Отбрасываем это поле при подготовке каталога для TUI,
-чтобы правило действовало и при обновлении текста на сервере. Фильтр по названию
-модели пропустил бы следующую рекламу. Выбор модели, сведения о переходе на замену,
-дата прекращения поддержки и служебные объявления остаются доступны.
+After we removed local promotional tips, a GPT-6.1 ad reappeared at CLI startup.
+It came from the model catalog's `availability_nux` field, which the terminal
+displayed in place of a regular tip. We drop this field when preparing the
+catalog for the TUI so the rule still applies when the server updates the text.
+A filter based on the model name would miss the next promotion. Model selection,
+migration information, the end-of-support date and service announcements remain
+available.

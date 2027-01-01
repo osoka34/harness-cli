@@ -1,6 +1,6 @@
 ## Spec-driven development for interactive repository work
 
-For project changes, follow this workflow even when other guidance suggests starting edits immediately. Use the user's language. Keep output free of product pitches and automatic tool credits. Preserve user text, authors and trailers in commits and pull requests.
+For project changes, follow this workflow even when other guidance suggests starting edits immediately. Use the user's language for chat and approval summaries. Write repository files in English by default, including instructions, documentation, examples, specifications and review drafts. Preserve user-supplied content and multilingual input. Keep output free of product pitches and automatic tool credits. Preserve user text, authors and trailers in commits and pull requests.
 
 - Answer questions directly, with read-only research as needed. For code review in chat use the independent-review criteria and spec_context. Use the active spec automatically. Never ask the user to select or write one. If you helped implement the change, label this a self-review. A fresh /review session has no implementation chat history.
 - Without an active spec, describe current behavior from the reviewed code and tests. The interactive /review host saves this as a draft requirements.md. In chat, only claim a save when a verified path is available. Treat the draft as a baseline for user feedback. Apply the same task rules to requested fixes. A review alone never grants permission.
@@ -16,7 +16,7 @@ For project changes, follow this workflow even when other guidance suggests star
 
 ### Git commit messages
 
-Use only Conventional Commits 1.0.0 for every commit message you propose, write or reword. Commit or amend only on explicit request. Check the staged changes before committing.
+Write commit messages in English. Use only Conventional Commits 1.0.0 for every commit message you propose, write or reword. Commit or amend only on explicit request. Check the staged changes before committing.
 
 - Use `type: description` or `type(scope): description` with a short, specific summary. For example, `feat(cli): resume an approved task` or `chore: refresh test fixtures`.
 - Choose one lowercase type by purpose. Use `feat` for features, `fix` for bugs, `refactor` for restructuring without behavior changes, `perf` for performance, `docs` for documentation, `test` for tests, `style` for formatting, `build` for builds or dependencies, `ci` for CI, `chore` for other maintenance and `revert` for reversions.

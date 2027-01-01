@@ -11,7 +11,7 @@ use crate::app_event::AppEvent;
 #[test]
 fn text_fields_cannot_accept_through_ambiguous_control_bindings() {
     for action in ["submit", "queue"] {
-        let ambiguous = toml::from_str(&format!("[composer]\n{action} = 'ctrl-с'")).unwrap();
+        let ambiguous = toml::from_str(&format!("[composer]\n{action} = 'ctrl-\u{0441}'")).unwrap();
         assert!(RuntimeKeymap::from_config(&ambiguous).is_err());
         let config = toml::from_str(&format!("[composer]\n{action} = 'alt-y'")).unwrap();
         let keymap = RuntimeKeymap::from_config(&config).unwrap();
@@ -35,7 +35,10 @@ fn text_fields_cannot_accept_through_ambiguous_control_bindings() {
         );
         overlay.handle_paste("Alice".to_string());
         assert!(overlay.keymap_contexts().contains(KeymapContext::Composer));
-        overlay.handle_key_event(KeyEvent::new(KeyCode::Char('с'), KeyModifiers::CONTROL));
+        overlay.handle_key_event(KeyEvent::new(
+            KeyCode::Char('\u{0441}'),
+            KeyModifiers::CONTROL,
+        ));
         assert!(!overlay.is_complete());
         assert!(
             !std::iter::from_fn(|| events.try_recv().ok()).any(|event| matches!(
@@ -48,7 +51,7 @@ fn text_fields_cannot_accept_through_ambiguous_control_bindings() {
                     ..
                 }
             )),
-            "metadata-free Ctrl+с must not accept the form"
+            "Ctrl plus Cyrillic small es without layout metadata must not accept the form"
         );
         overlay.handle_key_event(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::ALT));
         assert!(overlay.is_complete());

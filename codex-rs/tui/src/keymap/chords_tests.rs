@@ -35,8 +35,8 @@ fn bindings(specs: &[&str]) -> KeybindingsSpec {
 #[test]
 fn conversation_only_reserves_standalone_keys_copy_and_quit_shortcuts() {
     let path = "tui.keymap.global.hide_all_sidebars";
-    let singles = ["o", "f7", "ctrl-/", "ctrl-с"];
-    let layouts = ["ctrl-с o", "leader ctrl-в"];
+    let singles = ["o", "f7", "ctrl-/", "ctrl-\u{0441}"];
+    let layouts = ["ctrl-\u{0441} o", "leader ctrl-\u{0432}"];
     let quit = ["leader ctrl-shift-c", "ctrl-shift-d o"];
     let copy = ["leader super-c", "super-c o"];
     let mut config = TuiKeymap::default();
@@ -46,7 +46,11 @@ fn conversation_only_reserves_standalone_keys_copy_and_quit_shortcuts() {
         assert!(error.contains(path), "{spec}: {error}");
     }
 
-    config.global.leader = Some(bindings(&["ctrl-x", "ctrl-с", "ctrl-super-ч"]));
+    config.global.leader = Some(bindings(&[
+        "ctrl-x",
+        "ctrl-\u{0441}",
+        "ctrl-super-\u{0447}",
+    ]));
     config.global.hide_all_sidebars = Some(binding("leader o"));
     let error = RuntimeKeymap::for_session(&config, /*workspace*/ true).unwrap_err();
     assert!(error.contains(path), "{error}");
@@ -65,7 +69,7 @@ fn conversation_only_reserves_standalone_keys_copy_and_quit_shortcuts() {
         prefixes,
         vec![
             key_hint::ctrl(KeyCode::Char('x')),
-            super::parse_keybinding("ctrl-super-ч").unwrap()
+            super::parse_keybinding("ctrl-super-\u{0447}").unwrap()
         ]
     );
 }

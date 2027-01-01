@@ -260,7 +260,7 @@ fn replacing_one_list_binding_with_chord_preserves_other_alternatives() {
 fn physical_cancel_capture_warns_and_allows_another_list_key() {
     let physical_cancel = KeyEvent {
         base_layout: Some(('c', KeyModifiers::CONTROL)),
-        ..ctrl_key(KeyCode::Char('с'))
+        ..ctrl_key(KeyCode::Char('\u{0441}'))
     };
     for (mode, first_stroke, expected) in [
         (KeymapCaptureMode::SingleKey, None, "alt-j"),
@@ -320,26 +320,26 @@ fn capture_preserves_unicode_keys_without_a_list_cancellation_conflict() {
             "composer",
             Some(('c', KeyModifiers::CONTROL)),
             KeyModifiers::CONTROL,
-            "ctrl-с",
+            "ctrl-\u{0441}",
         ),
-        ("list", None, KeyModifiers::CONTROL, "ctrl-с"),
+        ("list", None, KeyModifiers::CONTROL, "ctrl-\u{0441}"),
         (
             "list",
             Some(('d', KeyModifiers::CONTROL)),
             KeyModifiers::CONTROL,
-            "ctrl-с",
+            "ctrl-\u{0441}",
         ),
         (
             "list",
             Some(('c', KeyModifiers::CONTROL | KeyModifiers::SHIFT)),
             KeyModifiers::CONTROL | KeyModifiers::SHIFT,
-            "ctrl-shift-с",
+            "ctrl-shift-\u{0441}",
         ),
         (
             "list",
             Some(('c', KeyModifiers::CONTROL | KeyModifiers::ALT)),
             KeyModifiers::CONTROL | KeyModifiers::ALT,
-            "ctrl-alt-с",
+            "ctrl-alt-\u{0441}",
         ),
     ] {
         let (mut view, mut rx) = capture_view();
@@ -347,7 +347,7 @@ fn capture_preserves_unicode_keys_without_a_list_cancellation_conflict() {
         view.capture_mode = KeymapCaptureMode::SingleKey;
         view.handle_key_event(KeyEvent {
             base_layout,
-            ..KeyEvent::new(KeyCode::Char('с'), modifiers)
+            ..KeyEvent::new(KeyCode::Char('\u{0441}'), modifiers)
         });
         let AppEvent::KeymapCaptured { key, .. } = rx.try_recv().expect("supported shortcut")
         else {
