@@ -50,6 +50,7 @@ members = [
     "diagnostics",
     "direct-tool-timing",
     "guardian-context",
+    "harness",
     "hooks",
     "history",
     "http-client",
