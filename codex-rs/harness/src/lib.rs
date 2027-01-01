@@ -5,11 +5,13 @@
 //! Use [Controller] for the original in-memory executor simulation. Use
 //! [Recovery] with a dedicated disposable Git repository and artifact
 //! directory to exercise restart, reconciliation and verified checkpoints.
-//! Neither mode invokes a model or runs project commands.
+//! Neither mode invokes a model or runs project commands. The separate
+//! [isolation] API runs commands in disposable Docker fixtures.
 mod archive;
 mod checkpoint;
 mod failure;
 pub mod graph;
+pub mod isolation;
 mod operations;
 pub mod profile;
 mod recovery;

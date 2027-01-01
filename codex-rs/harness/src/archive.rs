@@ -29,24 +29,24 @@ pub struct Bundle {
     pub digest: String,
 }
 
-fn identifier(value: &str) -> bool {
+pub(crate) fn identifier(value: &str) -> bool {
     !value.is_empty()
         && value
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
 }
 
-fn oid(value: &str) -> bool {
+pub(crate) fn oid(value: &str) -> bool {
     matches!(value.len(), 40 | 64) && value.bytes().all(|c| c.is_ascii_hexdigit())
 }
 
-fn relative(name: &str) -> bool {
+pub(crate) fn relative(name: &str) -> bool {
     !name.contains(['\\', ':', '\0']) && name.split('/').all(|c| !matches!(c, "" | "." | ".."))
 }
 
 // Defense in depth for the test fixture's explicit write allowlist.
 // The runner supplies only sanitized evidence.
-fn excluded(name: &str) -> bool {
+pub(crate) fn excluded(name: &str) -> bool {
     name.split('/').any(|part| {
         let p = part.to_ascii_lowercase();
         matches!(
@@ -128,13 +128,13 @@ impl Archive {
         git_command(&self.repo)
     }
 
-    fn git(&self, args: &[&str]) -> Result<String> {
+    pub(crate) fn git(&self, args: &[&str]) -> Result<String> {
         let out = self.command().args(args).output()?;
         ensure!(out.status.success(), "git {} failed", args[0]);
         Ok(String::from_utf8(out.stdout)?.trim_end().to_owned())
     }
 
-    fn entries(&self, tree: &str) -> Result<BTreeMap<String, String>> {
+    pub(crate) fn entries(&self, tree: &str) -> Result<BTreeMap<String, String>> {
         let listing = self.git(&["ls-tree", "-rz", tree])?;
         let mut entries = BTreeMap::new();
         for entry in listing.split_terminator('\0') {
@@ -150,16 +150,13 @@ impl Archive {
     }
 
     fn snapshot_tree(&self, base: &str, paths: &[String]) -> Result<String> {
-        let dir = tempfile::tempdir()?;
-        let git = || {
-            let mut cmd = self.command();
-            cmd.env("GIT_INDEX_FILE", dir.path().join("index"));
-            cmd
-        };
-        ensure!(git().args(["read-tree", "--empty"]).status()?.success());
         let mut files = self.entries(base)?;
         files.retain(|name, _| !excluded(name));
-        let out = git()
+        // Enumerate independently of the caller's index, including staged additions.
+        let dir = tempfile::tempdir()?;
+        let out = self
+            .command()
+            .env("GIT_INDEX_FILE", dir.path().join("index"))
             .args(["ls-files", "-oz", "--exclude-standard"])
             .output()?;
         ensure!(out.status.success(), "could not enumerate files");
@@ -195,6 +192,17 @@ impl Archive {
             let hash = self.git(&["hash-object", "-w", "--no-filters", "--", &name])?;
             files.insert(name, format!("{mode} blob {hash}"));
         }
+        self.write_tree(files)
+    }
+
+    pub(crate) fn write_tree(&self, files: BTreeMap<String, String>) -> Result<String> {
+        let dir = tempfile::tempdir()?;
+        let git = || {
+            let mut cmd = self.command();
+            cmd.env("GIT_INDEX_FILE", dir.path().join("index"));
+            cmd
+        };
+        ensure!(git().args(["read-tree", "--empty"]).status()?.success());
         let mut child = git()
             .args(["update-index", "-z", "--index-info"])
             .stdin(Stdio::piped())

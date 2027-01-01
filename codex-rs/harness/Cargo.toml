@@ -9,6 +9,8 @@ workspace = true
 
 [dependencies]
 anyhow.workspace = true
+base64.workspace = true
+codex-build-info.workspace = true
 codex-state.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
@@ -16,8 +18,9 @@ serde_yaml.workspace = true
 sha2.workspace = true
 sqlx.workspace = true
 sqlx-macros.workspace = true
+tar.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+tokio = { workspace = true, features = ["io-util", "macros", "process", "rt", "sync", "time"] }
 
 [dev-dependencies]
 codex-utils-absolute-path.workspace = true

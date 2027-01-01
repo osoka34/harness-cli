@@ -47,7 +47,8 @@ This phase can be implemented independently of the first.
 - [x] Stage 0. Check the standard CLI, prepare a sample and record available metrics and gaps in the [report](2027-01-01-codex-harness/baseline.md).
 - [x] Stage 1. Test the [controller](../codex-rs/harness/src/lib.rs), budgets and deadlines with a test executor. See [results](2027-01-01-codex-harness/validation.md#v1-simulation-regressions).
 - [x] Stage 2. Verify Git checkpoints, recovery and operation reconciliation with a mock executor. See [V4 and V6 results](2027-01-01-codex-harness/validation.md#stage-2-recovery-checks).
-- [ ] Stages 3–4. Confirm isolation and rejection of disallowed actions before autonomous execution.
+- [x] Stage 3. Verified Docker and worktree isolation on backend B. See [V2 results](2027-01-01-codex-harness/validation.md#stage-3-isolation-checks).
+- [ ] Stage 4. Enforce permissions and add [Rust and Python environment profiles](2027-01-01-codex-harness/plan.md#stage-4-environment-profiles).
 - [ ] Stage 5. Take one task through local integration, then run the graph of A, B and C with interruptions.
 - [ ] Stage 6. Compare two execution methods, calculate KPIs from the log and connect exports and dashboards.
 - [ ] Stage 7. Run a pilot of up to 20 tasks and compare KPIs with the original CLI.
@@ -57,7 +58,8 @@ This phase can be implemented independently of the first.
 Stage 0 is complete. The standard build passed and the Docker API is available
 through OrbStack. A baseline run with agents on the original revision is planned
 before comparison with the pilot. Stages 1 and 2 passed in simulation.
-Stage 3 starts with checking backend B for isolation and safe disconnection.
+Stage 3 passed on OrbStack with a [shared 91.7 MB image](2027-01-01-codex-harness/validation.md#compact-image-checks).
+Next, stage 4 covers authorization under V3 and [project environment checks](2027-01-01-codex-harness/validation.md#stage-4-profile-checks).
 
 ## After each phase
 
